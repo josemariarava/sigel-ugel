@@ -48,6 +48,9 @@ export async function createActaTonerPdf({ asignacion, personaRecibe, entregador
     const fechaActual = new Date(fechaAsignacionStr + 'T00:00:00').toLocaleDateString('es-PE', {
         year: 'numeric', month: 'long', day: 'numeric'
     })
+    const fechaEmision = new Date().toLocaleDateString('es-PE', {
+        year: 'numeric', month: 'long', day: 'numeric'
+    })
 
     const renderCopy = (x0, copyW, label, subtitle) => {
         const margin = 5
