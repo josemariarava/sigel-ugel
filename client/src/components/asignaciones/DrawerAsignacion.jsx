@@ -4,7 +4,8 @@ import {
     PersonRegular,
     BuildingRegular,
     WarningRegular,
-    CheckmarkCircleRegular
+    CheckmarkCircleRegular,
+    DocumentArrowLeftRegular
 } from '@fluentui/react-icons'
 import {
     Button,
@@ -53,6 +54,7 @@ export default function DrawerAsignacion({
     areas,
     handlePersonaChange, handleAmbienteChange, handleInputChange,
     handleSubmit, resetForm,
+    onRegenerarActaDevolucion,
     submitting,
     requestCloseDrawer
 }) {
@@ -446,18 +448,20 @@ export default function DrawerAsignacion({
                     </div>
                 )}
 
-                <Field label="Detalle de ubicación">
-                    <Input
-                        size="small"
-                        name="ubicacion_detalle"
-                        value={formData.ubicacion_detalle}
-                        onChange={handleInputChange}
-                        placeholder="Ej. Oficina 205, escritorio 3, ala norte..."
-                        maxLength={500}
-                    />
-                </Field>
+                {!esDevueltoOBaja && (
+                    <Field label="Detalle de ubicación">
+                        <Input
+                            size="small"
+                            name="ubicacion_detalle"
+                            value={formData.ubicacion_detalle}
+                            onChange={handleInputChange}
+                            placeholder="Ej. Oficina 205, escritorio 3, ala norte..."
+                            maxLength={500}
+                        />
+                    </Field>
+                )}
 
-                <Field label="Fecha de Asignación">
+                <Field label={formData.estado_asignacion === 'Devuelto' ? 'Fecha de Devolución' : formData.estado_asignacion === 'Baja' ? 'Fecha de Baja' : 'Fecha de Asignación'}>
                     <Input
                         size="small"
                         type="date"
@@ -467,16 +471,18 @@ export default function DrawerAsignacion({
                     />
                 </Field>
 
-                <Field label="Documento de referencia">
-                    <Input
-                        size="small"
-                        name="documento_referencia"
-                        value={formData.documento_referencia}
-                        onChange={handleInputChange}
-                        placeholder="Ej. Memorando N° 001-2025, Resolución Directoral..."
-                        maxLength={200}
-                    />
-                </Field>
+                {!esDevueltoOBaja && (
+                    <Field label="Documento de referencia">
+                        <Input
+                            size="small"
+                            name="documento_referencia"
+                            value={formData.documento_referencia}
+                            onChange={handleInputChange}
+                            placeholder="Ej. Memorando N° 001-2025, Resolución Directoral..."
+                            maxLength={200}
+                        />
+                    </Field>
+                )}
 
                 <Field label="Motivo de asignación">
                     <Dropdown
@@ -527,6 +533,11 @@ export default function DrawerAsignacion({
                 <Button size="small" appearance="secondary" onClick={requestCloseDrawer}>
                     Cancelar
                 </Button>
+                {editMode && formData.estado_asignacion === 'Devuelto' && onRegenerarActaDevolucion && (
+                    <Button size="small" appearance="secondary" icon={<DocumentArrowLeftRegular />} onClick={onRegenerarActaDevolucion} disabled={submitting}>
+                        Regenerar Acta
+                    </Button>
+                )}
                 <Button size="small" appearance="primary" icon={<CheckmarkCircleRegular />} onClick={handleSubmit} disabled={submitting}>
                     {submitting ? 'Guardando...' : (editMode ? (esDevueltoOBaja ? 'Guardar Cambios' : 'Actualizar Asignación') : 'Confirmar Asignación')}
                 </Button>

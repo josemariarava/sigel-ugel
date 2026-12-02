@@ -482,6 +482,7 @@ const Asignaciones = () => {
                 handleAmbienteChange={h.handleAmbienteChange}
                 handleInputChange={h.handleInputChange}
                 handleSubmit={h.handleSubmit} resetForm={h.resetForm}
+                onRegenerarActaDevolucion={h.regenerarActaDevolucion}
                 submitting={h.submitting}
                 requestCloseDrawer={h.requestCloseDrawer}
             />

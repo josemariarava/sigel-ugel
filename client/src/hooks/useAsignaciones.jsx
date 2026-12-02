@@ -593,6 +593,13 @@ export function useAsignaciones(dispatchToast) {
         }
     }
 
+    const regenerarActaDevolucion = async () => {
+        if (!selectedAsignacion) return false
+        const motivoFinal = formData.motivo === 'Otro' ? formData.motivo_especifico : (formData.motivo || selectedAsignacion.motivo)
+        await generarActaDevolucion(selectedAsignacion, motivoFinal, formData.fecha_asignacion)
+        return true
+    }
+
     const exportarAExcel = async () => {
         try {
             setExportando(true)
@@ -997,7 +1004,7 @@ export function useAsignaciones(dispatchToast) {
 
                 const payload = esDevueltoOBajaEdit
                     ? {
-                        fecha_asignacion: formData.fecha_asignacion,
+                        fecha_actualizacion: formData.fecha_asignacion,
                         observaciones: formData.observaciones,
                         documento_referencia: formData.documento_referencia || null,
                         motivo: formData.motivo || null,
@@ -1016,7 +1023,10 @@ export function useAsignaciones(dispatchToast) {
                     }
                 const { error } = await supabase
                     .from('asignaciones')
-                    .update({ ...payload, fecha_actualizacion: new Date().toISOString().split('T')[0] })
+                    .update({
+                        ...payload,
+                        ...(esDevueltoOBajaEdit ? {} : { fecha_actualizacion: new Date().toISOString().split('T')[0] }),
+                    })
                     .eq('id', selectedAsignacion.id)
 
                 if (error) throw error
@@ -1094,7 +1104,9 @@ export function useAsignaciones(dispatchToast) {
             bien_id: asignacion.bien_id,
             persona_id: asignacion.persona_id,
             ambiente_id: asignacion.ambiente_id || '',
-            fecha_asignacion: asignacion.fecha_asignacion,
+            fecha_asignacion: (asignacion.estado_asignacion === ESTADOS.ASIGNACION.DEVUELTO || asignacion.estado_asignacion === ESTADOS.ASIGNACION.BAJA)
+                ? (asignacion.fecha_actualizacion || asignacion.fecha_asignacion)
+                : asignacion.fecha_asignacion,
             documento_referencia: asignacion.documento_referencia || '',
             persona_origen_id: asignacion.persona_origen_id || '',
             motivo: asignacion.motivo || '',
@@ -1339,7 +1351,7 @@ export function useAsignaciones(dispatchToast) {
         verBienesPorPersona, verBienesPorUbicacion,
         handlePersonaChange, handleAmbienteChange,
         handleNuevoResponsableChange, handleNuevoAmbienteChange,
-        generarActaCargo, generarActaAsignacion, generarActaDevolucion,
+        generarActaCargo, generarActaAsignacion, generarActaDevolucion, regenerarActaDevolucion,
         exportarAExcel, exportarAPdf, generarReportePorPeriodo,
         cargarHistorialMovimientos, handleTraslado, resetTrasladoForm,
         handleInputChange, handleSubmit, handleEdit, handleDelete, confirmDelete,
