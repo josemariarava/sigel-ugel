@@ -517,7 +517,7 @@ export function useAsignaciones(dispatchToast) {
         }
     }
 
-    const generarActaDevolucion = async (asignacion, motivoDevolucion) => {
+    const generarActaDevolucion = async (asignacion, motivoDevolucion, fechaDevolucion) => {
         try {
             setExportando(true)
 
@@ -549,7 +549,7 @@ export function useAsignaciones(dispatchToast) {
                 asignacion,
                 personaDevuelve,
                 motivoDevolucion: motivoDevolucion || asignacion.motivo || '',
-                fechaDevolucion: trasladoData.fecha || asignacion.fecha_actualizacion || asignacion.fecha_asignacion || new Date().toISOString().split('T')[0]
+                fechaDevolucion: fechaDevolucion || trasladoData.fecha || asignacion.fecha_actualizacion || asignacion.fecha_asignacion || new Date().toISOString().split('T')[0]
             })
 
             doc.save(`Acta_Devolucion_${asignacion.numero_acta || 'NUEVA'}.pdf`)
@@ -898,7 +898,7 @@ export function useAsignaciones(dispatchToast) {
             )
 
             if (tipo === 'devolucion') {
-                await generarActaDevolucion(asignacionActual, motivoFinal)
+                await generarActaDevolucion(asignacionActual, motivoFinal, trasladoData.fecha)
             }
 
             const mensajeBase = tipo === 'traslado' ? '✅ Bien trasladado exitosamente' :
