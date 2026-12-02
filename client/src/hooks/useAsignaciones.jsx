@@ -549,7 +549,7 @@ export function useAsignaciones(dispatchToast) {
                 asignacion,
                 personaDevuelve,
                 motivoDevolucion: motivoDevolucion || asignacion.motivo || '',
-                fechaDevolucion: fechaDevolucion || trasladoData.fecha || asignacion.fecha_actualizacion || asignacion.fecha_asignacion || new Date().toISOString().split('T')[0]
+                fechaDevolucion: fechaDevolucion || asignacion.fecha_actualizacion || asignacion.fecha_asignacion || new Date().toISOString().split('T')[0]
             })
 
             doc.save(`Acta_Devolucion_${asignacion.numero_acta || 'NUEVA'}.pdf`)

@@ -325,7 +325,6 @@ export async function createActaDevolucionPdf({ asignacion, personaDevuelve, mot
     const FONT = (doc.getFontList()['Outfit']) ? 'Outfit' : 'Helvetica'
 
     const fechaDevStr = fechaDevolucion || asignacion.fecha_actualizacion || asignacion.fecha_asignacion || new Date().toISOString().split('T')[0]
-    console.log('[createActaDevolucionPdf] fechaDevStr:', fechaDevStr, '| fechaDevolucion:', fechaDevolucion, '| fecha_actualizacion:', asignacion.fecha_actualizacion, '| fecha_asignacion:', asignacion.fecha_asignacion)
     const fechaActual = new Date(fechaDevStr + 'T00:00:00').toLocaleDateString('es-PE', {
         year: 'numeric', month: 'long', day: 'numeric'
     })
