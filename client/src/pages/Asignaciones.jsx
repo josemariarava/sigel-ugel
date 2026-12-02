@@ -38,6 +38,14 @@ const Asignaciones = () => {
     const { dispatchToast } = useToastController()
     const h = useAsignaciones(dispatchToast)
 
+    const filtrosActivos = Boolean(
+        h.searchTerm.trim() ||
+        h.filtros.fechaInicio ||
+        h.filtros.fechaFin ||
+        h.filtros.tipoBien ||
+        h.filtros.estadoFiltro
+    )
+
     return (
         <div className="p-1 space-y-6 max-w-[1600px] mx-auto font-sans antialiased text-slate-900">
             {/* ENCABEZADO */}
@@ -139,7 +147,7 @@ const Asignaciones = () => {
                     <div className="bg-white p-3 rounded-xl border border-gray-100 shadow-sm flex flex-col sm:flex-row gap-3 items-center justify-between mb-6">
                         <div className="relative flex-1 w-full">
                             <SearchRegular className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-gray-400" />
-                            <input type="text" placeholder="Buscar por equipo, código, responsable..." value={h.searchTerm} onChange={(e) => h.setSearchTerm(e.target.value)} className="w-full pl-10 pr-4 py-2 text-xs border rounded-lg" />
+                            <input type="text" placeholder="Buscar por equipo, marca, modelo, serie, código, acta, responsable o ubicación..." value={h.searchTerm} onChange={(e) => h.handleSearchChange(e.target.value)} className="w-full pl-10 pr-4 py-2 text-xs border rounded-lg" />
                         </div>
                         <div className="flex gap-2">
                             <Button size="small" icon={<DocumentPdfRegular />} onClick={h.exportarAPdf} disabled={h.exportando}>PDF</Button>
@@ -171,13 +179,24 @@ const Asignaciones = () => {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y text-xs">
-                                        {h.paginatedData.map((asig) => (
-                                            <tr key={asig.id} className="hover:bg-slate-50/50">
-                                                <td className="px-6 py-3.5 font-semibold">
-                                                    {asig.bien?.tipo_equipo}
-                                                    <div className="text-[10px] text-gray-400">{asig.bien?.marca} {asig.bien?.modelo}</div>
+                                        {h.asignacionesFiltradasAvanzado.length === 0 && (
+                                            <tr>
+                                                <td colSpan="8" className="text-center py-12 text-gray-500">
+                                                    {filtrosActivos
+                                                        ? 'No se encontraron asignaciones con los filtros aplicados'
+                                                        : 'No hay asignaciones registradas'}
                                                 </td>
-                                                <td className="px-6 py-3.5 font-mono text-xs">{asig.bien?.codigo_patrimonial}</td>
+                                            </tr>
+                                        )}
+                                        {h.paginatedData.map((asig) => (
+                                            <tr key={asig.id} className="hover:bg-slate-50/50 even:bg-slate-50/30">
+                                                <td className="px-6 py-3.5 font-semibold">
+                                                    {asig.bien?.tipo_equipo || '—'}
+                                                    <div className="text-[10px] text-gray-400">
+                                                        {`${asig.bien?.marca ?? ''} ${asig.bien?.modelo ?? ''}`.trim() || '—'}
+                                                    </div>
+                                                </td>
+                                                <td className="px-6 py-3.5 font-mono text-xs">{asig.bien?.codigo_patrimonial || '—'}</td>
                                                 <td className="px-6 py-3.5 font-mono text-xs text-blue-700">{asig.numero_acta || '—'}</td>
                                                 <td className="px-6 py-3.5">
                                                     {asig.persona ? (
@@ -192,7 +211,7 @@ const Asignaciones = () => {
                                                     )}
                                                 </td>
                                                 <td className="px-6 py-3.5">{asig.ambiente?.nombre || 'Almacén'}</td>
-                                                <td className="px-6 py-3.5">{asig.fecha_asignacion}</td>
+                                                <td className="px-6 py-3.5">{asig.fecha_asignacion || '—'}</td>
                                                 <td className="px-6 py-3.5">
                                                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${h.getEstadoColor(asig.estado_asignacion)}`}>
                                                         {asig.estado_asignacion}
@@ -239,41 +258,49 @@ const Asignaciones = () => {
                                 </table>
                             </div>
                         )}
-                        {!h.loading && h.asignacionesFiltradasAvanzado.length > h.PAGE_SIZE && (
+                        {!h.loading && h.asignacionesFiltradasAvanzado.length > 0 &&
+                            (h.totalPages > 1 || filtrosActivos) && (
                             <div className="flex items-center justify-between px-6 py-3 border-t border-gray-100 text-xs text-gray-500">
                                 <span>
-                                    Mostrando {(h.currentPage - 1) * h.PAGE_SIZE + 1}–{Math.min(h.currentPage * h.PAGE_SIZE, h.asignacionesFiltradasAvanzado.length)} de {h.asignacionesFiltradasAvanzado.length}
+                                    Página {h.currentPage} de {h.totalPages} · Mostrando{' '}
+                                    {(h.currentPage - 1) * h.PAGE_SIZE + 1}–{Math.min(h.currentPage * h.PAGE_SIZE, h.asignacionesFiltradasAvanzado.length)} de{' '}
+                                    {h.asignacionesFiltradasAvanzado.length}
+                                    {filtrosActivos && h.asignacionesFiltradasAvanzado.length !== h.asignaciones.length && (
+                                        <span className="text-gray-400"> · {h.asignaciones.length} en total</span>
+                                    )}
                                 </span>
-                                <div className="flex items-center gap-1">
-                                    <Button size="small" appearance="subtle" disabled={h.currentPage <= 1} onClick={() => h.setCurrentPage(h.currentPage - 1)}>
-                                        Anterior
-                                    </Button>
-                                    {Array.from({ length: Math.min(h.totalPages, 5) }, (_, i) => {
-                                        let pageNum
-                                        if (h.totalPages <= 5) {
-                                            pageNum = i + 1
-                                        } else if (h.currentPage <= 3) {
-                                            pageNum = i + 1
-                                        } else if (h.currentPage >= h.totalPages - 2) {
-                                            pageNum = h.totalPages - 4 + i
-                                        } else {
-                                            pageNum = h.currentPage - 2 + i
-                                        }
-                                        return (
-                                            <Button
-                                                key={pageNum}
-                                                size="small"
-                                                appearance={h.currentPage === pageNum ? 'primary' : 'subtle'}
-                                                onClick={() => h.setCurrentPage(pageNum)}
-                                            >
-                                                {pageNum}
-                                            </Button>
-                                        )
-                                    })}
-                                    <Button size="small" appearance="subtle" disabled={h.currentPage >= h.totalPages} onClick={() => h.setCurrentPage(h.currentPage + 1)}>
-                                        Siguiente
-                                    </Button>
-                                </div>
+                                {h.totalPages > 1 && (
+                                    <div className="flex items-center gap-1">
+                                        <Button size="small" appearance="subtle" disabled={h.currentPage <= 1} onClick={() => h.setCurrentPage(h.currentPage - 1)}>
+                                            Anterior
+                                        </Button>
+                                        {Array.from({ length: Math.min(h.totalPages, 5) }, (_, i) => {
+                                            let pageNum
+                                            if (h.totalPages <= 5) {
+                                                pageNum = i + 1
+                                            } else if (h.currentPage <= 3) {
+                                                pageNum = i + 1
+                                            } else if (h.currentPage >= h.totalPages - 2) {
+                                                pageNum = h.totalPages - 4 + i
+                                            } else {
+                                                pageNum = h.currentPage - 2 + i
+                                            }
+                                            return (
+                                                <Button
+                                                    key={pageNum}
+                                                    size="small"
+                                                    appearance={h.currentPage === pageNum ? 'primary' : 'subtle'}
+                                                    onClick={() => h.setCurrentPage(pageNum)}
+                                                >
+                                                    {pageNum}
+                                                </Button>
+                                            )
+                                        })}
+                                        <Button size="small" appearance="subtle" disabled={h.currentPage >= h.totalPages} onClick={() => h.setCurrentPage(h.currentPage + 1)}>
+                                            Siguiente
+                                        </Button>
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>

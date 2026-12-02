@@ -24,6 +24,8 @@ const ESTADOS = {
     }
 }
 
+const normalizar = (valor) => String(valor ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+
 export function useAsignaciones(dispatchToast) {
     const [activeTab, setActiveTab] = useState('lista')
     const [distribucionVista, setDistribucionVista] = useState('piso')
@@ -126,14 +128,29 @@ export function useAsignaciones(dispatchToast) {
     const [currentPage, setCurrentPage] = useState(1)
     const PAGE_SIZE = 25
 
-    const filteredAsignaciones = asignaciones.filter(asig =>
-        asig.bien?.tipo_equipo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        asig.bien?.codigo_patrimonial?.includes(searchTerm) ||
-        asig.persona?.nombres?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        asig.persona?.apellidos?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        asig.persona?.dni?.includes(searchTerm) ||
-        asig.ambiente?.nombre?.toLowerCase().includes(searchTerm.toLowerCase())
-    )
+    const s = normalizar(searchTerm).trim()
+    const filteredAsignaciones = !s ? asignaciones : asignaciones.filter(asig => {
+        const coincide = (valor) => normalizar(valor).includes(s)
+        return (
+            coincide(asig.bien?.tipo_equipo) ||
+            coincide(asig.bien?.marca) ||
+            coincide(asig.bien?.modelo) ||
+            coincide(asig.bien?.serie) ||
+            coincide(asig.bien?.codigo_patrimonial) ||
+            coincide(asig.numero_acta) ||
+            coincide(asig.persona?.nombres) ||
+            coincide(asig.persona?.apellidos) ||
+            coincide(`${asig.persona?.nombres ?? ''} ${asig.persona?.apellidos ?? ''}`) ||
+            coincide(`${asig.persona?.apellidos ?? ''} ${asig.persona?.nombres ?? ''}`) ||
+            coincide(asig.persona?.dni) ||
+            coincide(asig.ambiente?.nombre)
+        )
+    })
+
+    const handleSearchChange = (value) => {
+        setSearchTerm(value)
+        setCurrentPage(1)
+    }
 
     const aplicarFiltrosAvanzados = (asignacion) => {
         let coincide = true
@@ -1288,7 +1305,7 @@ export function useAsignaciones(dispatchToast) {
         asignaciones, setAsignaciones,
         bienes, personas, areas, pisos, todosLosAmbientes, ambientesFiltrados,
         loading, setLoading,
-        searchTerm, setSearchTerm,
+        searchTerm, setSearchTerm, handleSearchChange,
         openModal, setOpenModal,
         openModalAsignacion,
         editMode, setEditMode,
