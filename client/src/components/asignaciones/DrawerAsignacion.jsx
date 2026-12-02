@@ -61,6 +61,7 @@ export default function DrawerAsignacion({
     const dropdownRef = useRef(null)
 
     const esDevueltoOBaja = editMode && (formData.estado_asignacion === 'Devuelto' || formData.estado_asignacion === 'Baja')
+    const esCierreEdit = esDevueltoOBaja || (editMode && formData.estado_asignacion === 'Trasladado')
 
     const [localPersonas, setLocalPersonas] = useState([])
     const [localPisos, setLocalPisos] = useState([])
@@ -161,13 +162,13 @@ export default function DrawerAsignacion({
             </DrawerHeader>
 
             <DrawerBody className="space-y-5 p-5">
-                {esDevueltoOBaja && (
+                {esCierreEdit && (
                     <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
                         <div className="flex items-start gap-2">
                             <WarningRegular className="text-amber-600 mt-0.5" />
                             <div>
                                 <p className="text-xs font-semibold text-amber-800">
-                                    Asignación {formData.estado_asignacion === 'Devuelto' ? 'Devuelta' : 'Baja'}
+                                    Asignación {formData.estado_asignacion === 'Devuelto' ? 'Devuelta' : formData.estado_asignacion === 'Trasladado' ? 'Traslada' : 'Baja'}
                                 </p>
                                 <p className="text-[11px] text-amber-700 mt-0.5">
                                     Solo puede editar fecha, motivo y observaciones. Para re-asignar este bien, use "Nueva Asignación".
@@ -318,8 +319,8 @@ export default function DrawerAsignacion({
                                 selectedOptions={formData.persona_id ? [formData.persona_id] : []}
                                 onOptionSelect={(_, data) => handlePersonaChange({ target: { name: 'persona_id', value: data.optionValue } })}
                                 onOpenChange={(_, data) => { if (data.open) fetchLocalPersonas() }}
-                                placeholder={esDevueltoOBaja ? "Sin responsable (asignación devuelta)" : "-- Seleccionar Responsable --"}
-                                disabled={esDevueltoOBaja}
+                                placeholder={esCierreEdit ? (formData.estado_asignacion === 'Devuelto' ? "Sin responsable (asignación devuelta)" : formData.estado_asignacion === 'Trasladado' ? "Nuevo responsable (traslado)" : "Sin responsable (asignación en baja)") : "-- Seleccionar Responsable --"}
+                                disabled={esCierreEdit}
                             >
                                 {mergedPersonas.map(p => (
                                     <Option key={p.id} value={p.id}>
@@ -373,8 +374,8 @@ export default function DrawerAsignacion({
                                 handleInputChange({ target: { name: 'ambiente_id', value: '' } })
                             }}
                             onOpenChange={(_, data) => { if (data.open) fetchLocalPisos() }}
-                            placeholder={esDevueltoOBaja ? "Ubicación actual (no editable)" : "-- Todos los pisos --"}
-                            disabled={esDevueltoOBaja}
+                            placeholder={esCierreEdit ? "Ubicación actual (no editable)" : "-- Todos los pisos --"}
+                            disabled={esCierreEdit}
                         >
                             {mergedPisos.map(p => (
                                 <Option key={p.id} value={p.id}>
@@ -395,8 +396,8 @@ export default function DrawerAsignacion({
                             selectedOptions={formData.ambiente_id ? [formData.ambiente_id] : []}
                             onOptionSelect={(_, data) => handleAmbienteChange({ target: { name: 'ambiente_id', value: data.optionValue } })}
                             onOpenChange={(_, data) => { if (data.open) fetchLocalAmbientes() }}
-                            placeholder={esDevueltoOBaja ? "Ubicación actual (no editable)" : "-- Seleccionar Ambiente --"}
-                            disabled={esDevueltoOBaja}
+                            placeholder={esCierreEdit ? "Ubicación actual (no editable)" : "-- Seleccionar Ambiente --"}
+                            disabled={esCierreEdit}
                         >
                             {(selectedPiso ? ambientesLocalFiltrados : mergedAmbientes).map(a => (
                                 <Option key={a.id} value={a.id}>
@@ -448,7 +449,7 @@ export default function DrawerAsignacion({
                     </div>
                 )}
 
-                {!esDevueltoOBaja && (
+                {!esCierreEdit && (
                     <Field label="Detalle de ubicación">
                         <Input
                             size="small"
@@ -461,7 +462,7 @@ export default function DrawerAsignacion({
                     </Field>
                 )}
 
-                <Field label={formData.estado_asignacion === 'Devuelto' ? 'Fecha de Devolución' : formData.estado_asignacion === 'Baja' ? 'Fecha de Baja' : 'Fecha de Asignación'}>
+                <Field label={formData.estado_asignacion === 'Devuelto' ? 'Fecha de Devolución' : formData.estado_asignacion === 'Trasladado' ? 'Fecha de Traslado' : formData.estado_asignacion === 'Baja' ? 'Fecha de Baja' : 'Fecha de Asignación'}>
                     <Input
                         size="small"
                         type="date"
@@ -471,7 +472,7 @@ export default function DrawerAsignacion({
                     />
                 </Field>
 
-                {!esDevueltoOBaja && (
+                {!esCierreEdit && (
                     <Field label="Documento de referencia">
                         <Input
                             size="small"

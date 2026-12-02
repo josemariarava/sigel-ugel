@@ -1000,9 +1000,9 @@ export function useAsignaciones(dispatchToast) {
             const anio = new Date().getFullYear()
 
             if (editMode) {
-                const esDevueltoOBajaEdit = formData.estado_asignacion === 'Devuelto' || formData.estado_asignacion === 'Baja'
+                const esCierreEdit = formData.estado_asignacion === 'Devuelto' || formData.estado_asignacion === 'Trasladado' || formData.estado_asignacion === 'Baja'
 
-                const payload = esDevueltoOBajaEdit
+                const payload = esCierreEdit
                     ? {
                         fecha_actualizacion: formData.fecha_asignacion,
                         observaciones: formData.observaciones,
@@ -1025,7 +1025,7 @@ export function useAsignaciones(dispatchToast) {
                     .from('asignaciones')
                     .update({
                         ...payload,
-                        ...(esDevueltoOBajaEdit ? {} : { fecha_actualizacion: new Date().toISOString().split('T')[0] }),
+                        ...(esCierreEdit ? {} : { fecha_actualizacion: new Date().toISOString().split('T')[0] }),
                     })
                     .eq('id', selectedAsignacion.id)
 
@@ -1104,7 +1104,7 @@ export function useAsignaciones(dispatchToast) {
             bien_id: asignacion.bien_id,
             persona_id: asignacion.persona_id,
             ambiente_id: asignacion.ambiente_id || '',
-            fecha_asignacion: (asignacion.estado_asignacion === ESTADOS.ASIGNACION.DEVUELTO || asignacion.estado_asignacion === ESTADOS.ASIGNACION.BAJA)
+            fecha_asignacion: (asignacion.estado_asignacion === ESTADOS.ASIGNACION.DEVUELTO || asignacion.estado_asignacion === ESTADOS.ASIGNACION.BAJA || asignacion.estado_asignacion === ESTADOS.ASIGNACION.TRASLADADO)
                 ? (asignacion.fecha_actualizacion || asignacion.fecha_asignacion)
                 : asignacion.fecha_asignacion,
             documento_referencia: asignacion.documento_referencia || '',
