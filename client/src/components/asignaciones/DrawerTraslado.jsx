@@ -43,6 +43,12 @@ const MOTIVOS = {
     ]
 }
 
+const CAMPOS_POR_TIPO = {
+    traslado: { requierePersona: true, requiereUbicacion: true },
+    devolucion: { requierePersona: false, requiereUbicacion: false },
+    baja: { requierePersona: false, requiereUbicacion: false }
+}
+
 export default function DrawerTraslado({
     openTrasladoModal, setOpenTrasladoModal,
     selectedAsignacion,
@@ -76,6 +82,9 @@ export default function DrawerTraslado({
 
     const headerInfo = ACTION_TABS.find(t => t.value === tipo)
     const motivos = MOTIVOS[tipo] || []
+    const campos = CAMPOS_POR_TIPO[tipo] || CAMPOS_POR_TIPO.traslado
+    const labelMotivo = tipo === 'baja' ? 'Motivo de Baja *' : tipo === 'devolucion' ? 'Motivo de Devolución *' : 'Motivo del Traslado *'
+    const placeholderObs = tipo === 'traslado' ? 'Notas adicionales sobre el traslado...' : tipo === 'devolucion' ? 'Notas adicionales sobre la devolución...' : 'Notas adicionales sobre la baja...'
 
     return (
         <Drawer position="end" open={openTrasladoModal}
@@ -143,7 +152,7 @@ export default function DrawerTraslado({
                     <p className="text-xs">Ubicación: {selectedAsignacion?.ambiente?.nombre} ({selectedAsignacion?.ambiente?.piso?.nombre || `Piso ${selectedAsignacion?.ambiente?.piso?.numero}`})</p>
                 </div>
 
-                {tipo === 'traslado' && (
+                {campos.requierePersona && campos.requiereUbicacion && (
                     <>
                         <Field label="Nuevo Responsable *" required>
                             <Select
@@ -194,7 +203,7 @@ export default function DrawerTraslado({
                 )}
 
                 <div className="grid grid-cols-2 gap-4">
-                    <Field label={tipo === 'baja' ? 'Motivo de Baja *' : tipo === 'devolucion' ? 'Motivo de Devolución *' : 'Motivo del Traslado *'}>
+                    <Field label={labelMotivo}>
                         <Select
                             size="small"
                             value={trasladoData.motivo}
@@ -259,9 +268,7 @@ export default function DrawerTraslado({
                 <Field label="Observaciones">
                     <Textarea
                         size="small"
-                        placeholder={tipo === 'traslado' ? "Notas adicionales sobre el traslado..."
-                            : tipo === 'devolucion' ? "Notas adicionales sobre la devolución..."
-                            : "Notas adicionales sobre la baja..."}
+                        placeholder={placeholderObs}
                         value={trasladoData.observaciones}
                         onChange={(e, data) => setTrasladoData({ ...trasladoData, observaciones: data.value })}
                     />
