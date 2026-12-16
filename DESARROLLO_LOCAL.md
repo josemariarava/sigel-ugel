@@ -61,11 +61,28 @@ Para detener Supabase sin borrar datos: `npx supabase stop` (no usar `--no-backu
   git switch -c feature/mi-cambio
   ```
 - Flujo recomendado: `feature/...` → `dev` → `main`.
-- Al hacer push de una rama distinta de `main`, Vercel crea un **Preview**, no actualiza producción.
+- Al hacer push de una rama distinta de `main`, Vercel no despliega (ver configuración actual abajo).
 - Al hacer merge a `main`, Vercel despliega producción automáticamente.
-- Un Preview de Vercel no puede conectarse al Supabase local. Si se usan previews con datos,
-  configurar un Supabase de staging en las variables de entorno **Preview** de Vercel.
-  Si no existe staging, evitar usar los previews para operaciones con datos.
+
+### Configuración actual de Vercel (2026-12-16)
+
+- **Ignored Build Step:** `Only build production` (configurado en Vercel).
+  - Push a `dev` o `feature/...`: build cancelado, no se genera preview, producción intacta.
+  - Push/merge a `main`: deploy normal de producción.
+- **Production Branch:** `main`.
+- Los builds cancelados cuentan en la cuota diaria de deployments de Vercel (sin impacto para el uso normal).
+
+### Cuándo crear un Supabase de staging
+
+Solo si más adelante se necesita una URL de preview con datos (compartir avances, probar desde
+otro dispositivo o validar interfaz antes de mergear). En ese caso:
+
+1. Crear un segundo proyecto Supabase gratuito (`ugel-staging`).
+2. Restaurar ahí el respaldo (sin usuarios reales).
+3. En Vercel → Environment Variables, configurar **Preview** con las credenciales de staging.
+4. En Vercel → Ignored Build Step, cambiar a `Only build pre-production` para que las ramas
+   generen preview contra staging.
+5. Mantener **Production** apuntando siempre al Supabase de producción.
 
 ## Cambios de base de datos (migraciones)
 
