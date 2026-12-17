@@ -71,6 +71,10 @@ const TIPO_ACTIVIDAD = {
   otra: 'Otra actividad'
 }
 
+const ESTADO_ACCORDION_ICON_STYLE = {
+  flex: '0 0 auto'
+}
+
 const statsIniciales = {
   totalBienes: 0,
   totalPersonas: 0,
@@ -919,6 +923,7 @@ const Dashboard = () => {
                         <AccordionItem value={estado}>
                           <AccordionHeader
                             expandIconPosition="end"
+                            expandIcon={{ style: ESTADO_ACCORDION_ICON_STYLE }}
                             className={styles.estadoAccordionHeader}
                             button={{ className: styles.estadoAccordionBoton }}
                           >
