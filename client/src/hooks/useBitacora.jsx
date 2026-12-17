@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { handleApiError } from '../lib/errorHandler'
+import { getFechaLocalISO } from '../lib/utils'
 
 export const diffHumano = (desde, hasta = new Date()) => {
   const ms = hasta.getTime() - new Date(desde).getTime()
@@ -57,7 +58,7 @@ const useBitacora = () => {
     solucion: '',
     prioridad: 'Media',
     estado: 'Pendiente',
-    fecha_atencion: new Date().toISOString().split('T')[0],
+    fecha_atencion: getFechaLocalISO(),
     fecha_cierre: '',
     requiere_seguimiento: false,
     tipo_actividad: 'incidencia',
@@ -152,7 +153,7 @@ const useBitacora = () => {
         solucion: atencion.solucion || '',
         prioridad: atencion.prioridad || 'Media',
         estado: atencion.estado || 'Pendiente',
-        fecha_atencion: atencion.fecha_atencion || new Date().toISOString().split('T')[0],
+        fecha_atencion: atencion.fecha_atencion || getFechaLocalISO(),
         fecha_cierre: atencion.fecha_cierre || '',
         requiere_seguimiento: atencion.requiere_seguimiento || false,
         tipo_actividad: atencion.tipo_actividad || 'incidencia',
@@ -169,7 +170,7 @@ const useBitacora = () => {
     } else {
       setFormData({
         ...emptyForm,
-        fecha_atencion: new Date().toISOString().split('T')[0]
+        fecha_atencion: getFechaLocalISO()
       })
     }
     setOpenDrawer(true)
@@ -318,7 +319,7 @@ const useBitacora = () => {
         updated_by: currentUser
       }
       if (nuevoEstado === 'Cerrado' || nuevoEstado === 'Resuelto' || nuevoEstado === 'Completado') {
-        payload.fecha_cierre = new Date().toISOString().split('T')[0]
+        payload.fecha_cierre = getFechaLocalISO()
       }
       const { error } = await supabase.from('bitacora').update(payload).eq('id', id)
       if (error) throw error
@@ -340,7 +341,7 @@ const useBitacora = () => {
         .update({
           estado: 'Resuelto',
           solucion: solucion || null,
-          fecha_cierre: new Date().toISOString().split('T')[0],
+          fecha_cierre: getFechaLocalISO(),
           updated_at: new Date().toISOString(),
           updated_by: currentUser
         })
@@ -367,7 +368,7 @@ const useBitacora = () => {
         .from('bitacora')
         .update({
           estado: 'Cerrado',
-          fecha_cierre: new Date().toISOString().split('T')[0],
+          fecha_cierre: getFechaLocalISO(),
           updated_at: new Date().toISOString(),
           updated_by: currentUser
         })
@@ -421,7 +422,7 @@ const useBitacora = () => {
         .from('bitacora')
         .update({
           estado: 'Completado',
-          fecha_cierre: new Date().toISOString().split('T')[0],
+          fecha_cierre: getFechaLocalISO(),
           updated_at: new Date().toISOString(),
           updated_by: currentUser
         })
@@ -473,7 +474,7 @@ const useBitacora = () => {
     completados: atenciones.filter(a => a.estado === 'Completado').length,
     cerrados: atenciones.filter(a => a.estado === 'Cerrado').length,
     alta: atenciones.filter(a => a.prioridad === 'Alta' && a.estado !== 'Cerrado').length,
-    hoy: atenciones.filter(a => a.fecha_atencion === new Date().toISOString().split('T')[0]).length
+    hoy: atenciones.filter(a => a.fecha_atencion === getFechaLocalISO()).length
   }
 
   const agrupadoPorEstado = (items) => ({

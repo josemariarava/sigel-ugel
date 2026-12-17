@@ -1,5 +1,14 @@
 export const TIPOS_TONER = ['Tóner', 'Contenedor de Tóner (Residuo)']
 
+// Devuelve la fecha local del usuario en formato YYYY-MM-DD.
+// Evita el desfase de toISOString() (UTC) en zonas como Perú (UTC-5).
+export const getFechaLocalISO = (fecha = new Date()) => {
+    const year = fecha.getFullYear()
+    const month = String(fecha.getMonth() + 1).padStart(2, '0')
+    const day = String(fecha.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+}
+
 export const getEstadoColorToner = (estado) => {
     switch (estado) {
         case 'Activo': return 'bg-green-50 text-green-700 border-green-200'

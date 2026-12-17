@@ -373,7 +373,7 @@ const Bitacora = () => {
 
           {/* Estado chips */}
           <div className="flex gap-1 flex-wrap">
-            {['Pendiente', 'En proceso', 'Resuelto', 'Cerrado'].map(est => (
+            {['Pendiente', 'En proceso', 'Resuelto', 'Completado', 'Cerrado'].map(est => (
               <Button
                 key={est}
                 shape="circular"
