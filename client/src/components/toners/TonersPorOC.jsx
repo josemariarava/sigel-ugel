@@ -42,7 +42,7 @@ const TonersPorOC = ({ compras, tonerCountsByDetalle = {}, onCompraClick, onAgre
                         <div className="p-2.5">
                             <div className="flex items-start justify-between mb-2">
                                 <div className="flex items-start gap-2">
-                                    <div className="w-1 bg-blue-600 rounded-full shrink-0 mt-0.5" style={{ height: '1.75rem' }} />
+                                    <div className="w-1 bg-gray-300 rounded-full shrink-0 mt-0.5" style={{ height: '1.75rem' }} />
                                     <div>
                                         <h3 className="text-sm font-semibold text-gray-900">
                                             O/C {compra.orden_compra}
@@ -54,7 +54,7 @@ const TonersPorOC = ({ compras, tonerCountsByDetalle = {}, onCompraClick, onAgre
                                         </p>
                                     </div>
                                 </div>
-                                <Badge appearance="filled" color="brand" size="small">
+                                <Badge appearance="tint" color="neutral" size="small">
                                     {totalRecibido} unidades
                                 </Badge>
                             </div>
@@ -63,7 +63,7 @@ const TonersPorOC = ({ compras, tonerCountsByDetalle = {}, onCompraClick, onAgre
                                 <div className="flex items-center gap-2 mb-2">
                                     <div className="flex-1 h-1.5 bg-gray-200 rounded-full overflow-hidden max-w-[200px]">
                                         <div
-                                            className="h-full bg-blue-500 rounded-full transition-all"
+                                            className="h-full bg-emerald-500 rounded-full transition-all"
                                             style={{ width: `${(totalDisp / totalBienes) * 100}%` }}
                                         />
                                     </div>
@@ -92,7 +92,7 @@ const TonersPorOC = ({ compras, tonerCountsByDetalle = {}, onCompraClick, onAgre
                                             )}
                                             <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden max-w-[180px]">
                                                 <div
-                                                    className="h-full bg-blue-500 rounded-full transition-all"
+                                                    className="h-full bg-gray-500 rounded-full transition-all"
                                                     style={{ width: `${pct}%` }}
                                                 />
                                             </div>
@@ -139,7 +139,7 @@ const TonersPorOC = ({ compras, tonerCountsByDetalle = {}, onCompraClick, onAgre
                                     Eliminar
                                 </Button>
                                 <Button
-                                    appearance="primary"
+                                    appearance="secondary"
                                     size="small"
                                     icon={<InfoRegular />}
                                     onClick={() => onCompraClick(compra)}

@@ -9,22 +9,10 @@ import {
     Text
 } from '@fluentui/react-components'
 import { DesktopRegular, MoreVerticalRegular } from '@fluentui/react-icons'
-
-const determinarEstadoGeneral = (assets) => {
-    let hasBad = false
-    let hasRegular = false
-    for (const a of assets) {
-        if (a.condicion === 'Malo' || a.condicion === 'Chatarra') hasBad = true
-        else if (a.condicion === 'Regular') hasRegular = true
-    }
-    if (hasBad) return 'atencion'
-    if (hasRegular) return 'regular'
-    return 'ok'
-}
+import { determinarEstadoGeneral, obtenerTiposUnicos } from './stationUtils'
 
 const StationCard = ({ codigoTi, count, assets, onClick }) => {
-    const tiposUnicos = [...new Set((assets || []).map(a => a.tipo_equipo).filter(Boolean))]
-        .sort((a, b) => a.localeCompare(b, 'es'))
+    const tiposUnicos = obtenerTiposUnicos(assets)
     const total = count ?? (assets?.length || 0)
     const estadoGeneral = determinarEstadoGeneral(assets || [])
     const resumen = [
@@ -34,10 +22,10 @@ const StationCard = ({ codigoTi, count, assets, onClick }) => {
 
     return (
         <Card
-            className="cursor-pointer transition-shadow border border-gray-200 bg-white shadow-sm hover:shadow-md !p-4"
+            className="cursor-pointer transition-shadow border border-gray-200 bg-white shadow-sm hover:shadow-md !px-3 !py-2.5"
             onClick={onClick}
         >
-            <div className="space-y-2">
+            <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                         <DesktopRegular className="text-gray-400 w-5 h-5 shrink-0" />

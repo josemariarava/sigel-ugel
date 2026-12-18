@@ -33,8 +33,8 @@ const condicionBadge = (condicion) => {
 
 const estadoBadge = (estado) => {
     const map = {
-        Activo: 'bg-blue-100 text-blue-800',
-        Disponible: 'bg-blue-100 text-blue-800',
+        Activo: 'bg-emerald-50 text-emerald-700',
+        Disponible: 'bg-emerald-50 text-emerald-700',
         Inactivo: 'bg-gray-200 text-gray-800'
     }
     return `px-2 py-0.5 rounded-full text-xs font-medium ${map[estado] || 'bg-gray-100 text-gray-500'}`
@@ -136,6 +136,7 @@ const BienesTable = ({
     handleEdit,
     handleDelete,
     onDetailClick,
+    mostrarTipo = true,
     mostrarSituacionImpresoras = false,
     situacionImpresoras = {}
 }) => {
@@ -151,7 +152,9 @@ const BienesTable = ({
                                 onChange={toggleSelectAll}
                             />
                         </TableHeaderCell>
-                        <TableHeaderCell><span className="font-semibold">Tipo</span></TableHeaderCell>
+                        {mostrarTipo && (
+                            <TableHeaderCell><span className="font-semibold">Tipo</span></TableHeaderCell>
+                        )}
                         <TableHeaderCell><span className="font-semibold">Marca / Modelo</span></TableHeaderCell>
                         <TableHeaderCell className="hidden sm:table-cell"><span className="font-semibold">Código Patrimonial</span></TableHeaderCell>
                         <TableHeaderCell className="hidden sm:table-cell"><span className="font-semibold">Serie</span></TableHeaderCell>
@@ -172,22 +175,24 @@ const BienesTable = ({
                 <TableBody>
                     {paginatedData.length === 0 ? (
                         <TableRow>
-                            <TableCell colSpan={10 + (mostrarSituacionImpresoras ? 2 : 0)} className="text-center py-12 text-gray-500">
+                            <TableCell colSpan={9 + (mostrarTipo ? 1 : 0) + (mostrarSituacionImpresoras ? 2 : 0)} className="text-center py-12 text-gray-500">
                                 No se encontraron bienes registrados en esta categoría.
                             </TableCell>
                         </TableRow>
                     ) : (
                         paginatedData.map((bien) => (
-                            <TableRow key={bien.id} className={`hover:bg-gray-50 transition-colors ${selectedIds.has(bien.id) ? 'bg-blue-50' : ''}`}>
+                            <TableRow key={bien.id} className={`hover:bg-gray-50 transition-colors ${selectedIds.has(bien.id) ? 'bg-gray-100' : ''}`}>
                                 <TableCell className="w-8">
                                     <Checkbox checked={selectedIds.has(bien.id)} onChange={() => toggleSelect(bien.id)} />
                                 </TableCell>
-                                <TableCell>
-                                    <div className="flex items-center gap-2">
-                                        {tipoIcono(bien.tipo_equipo)}
-                                        <b>{bien.tipo_equipo}</b>
-                                    </div>
-                                </TableCell>
+                                {mostrarTipo && (
+                                    <TableCell>
+                                        <div className="flex items-center gap-2">
+                                            {tipoIcono(bien.tipo_equipo)}
+                                            <b>{bien.tipo_equipo}</b>
+                                        </div>
+                                    </TableCell>
+                                )}
                                 <TableCell>
                                     <span className="text-sm">{bien.marca || '-'} {bien.modelo || ''}</span>
                                 </TableCell>

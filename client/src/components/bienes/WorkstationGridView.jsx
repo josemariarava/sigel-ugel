@@ -1,13 +1,14 @@
 import { useMemo, useState, useEffect } from 'react'
 import StationCard from './StationCard'
 import StationDetailDialog from './StationDetailDialog'
+import WorkstationTable from './WorkstationTable'
 import PaginationBar from './PaginationBar'
 
 const STATIONS_PER_PAGE = 20
 
 const computoTypes = ['Laptop', 'Desktop', 'CPU', 'Tablet', 'All-in-One']
 
-const WorkstationGridView = ({ bienes, handleEdit, handleDelete }) => {
+const WorkstationGridView = ({ bienes, handleEdit, handleDelete, vista = 'tabla' }) => {
     const [stationPage, setStationPage] = useState(1)
     const [selectedStation, setSelectedStation] = useState(null)
     const [pendingEdit, setPendingEdit] = useState(null)
@@ -60,21 +61,28 @@ const WorkstationGridView = ({ bienes, handleEdit, handleDelete }) => {
 
     return (
         <div className="space-y-4">
-            <p className="text-sm text-gray-500 font-medium">
-                {groups.length} estacion{groups.length !== 1 ? 'es' : ''} encontrada{groups.length !== 1 ? 's' : ''}
+            <p className="text-xs text-gray-400">
+                {groups.length === 1 ? 'Mostrando 1 estación' : `Mostrando ${groups.length} estaciones`}
             </p>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-                {paginatedGroups.map(group => (
-                    <StationCard
-                        key={group.codigoTi}
-                        codigoTi={group.codigoTi}
-                        count={group.count}
-                        assets={group.assets}
-                        onClick={() => setSelectedStation(group)}
-                    />
-                ))}
-            </div>
+            {vista === 'tabla' ? (
+                <WorkstationTable
+                    groups={paginatedGroups}
+                    onSelect={setSelectedStation}
+                />
+            ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {paginatedGroups.map(group => (
+                        <StationCard
+                            key={group.codigoTi}
+                            codigoTi={group.codigoTi}
+                            count={group.count}
+                            assets={group.assets}
+                            onClick={() => setSelectedStation(group)}
+                        />
+                    ))}
+                </div>
+            )}
 
             <PaginationBar
                 currentPage={stationPage}

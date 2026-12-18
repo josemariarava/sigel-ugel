@@ -19,6 +19,22 @@ const categorias = {
     otros: []
 }
 
+// Periféricos sin monitores ni teclados: ambos tienen su propia pestaña.
+const perifericosSinMonitor = ['Cámara', 'Webcam', 'Mouse', 'Parlantes', 'Diadema', 'Router', 'Switch']
+
+const tiposPorTab = {
+    cpu: ['CPU'],
+    laptops: ['Laptop'],
+    impresoras: ['Impresora', 'Multifuncional'],
+    proyectores: ['Proyector'],
+    monitores: ['Monitor'],
+    teclados: ['Teclado'],
+    perifericos: perifericosSinMonitor,
+    consumibles: categorias.consumibles
+}
+
+const tiposClasificados = [...categorias.computo, ...categorias.impresoras, ...categorias.perifericos, ...categorias.consumibles]
+
 const emptyForm = {
     tipo_equipo: '',
     marca: '',
@@ -117,6 +133,7 @@ const useBienes = () => {
     const [ocBloqueoInfo, setOcBloqueoInfo] = useState(null)
     const [bienesSinOC, setBienesSinOC] = useState([])
     const [filtroOC, setFiltroOC] = useState('todos')
+    const [subFiltroTipo, setSubFiltroTipo] = useState('todos')
     const [currentPage, setCurrentPage] = useState(1)
     const PAGE_SIZE = 25
 
@@ -174,9 +191,8 @@ const useBienes = () => {
     const [statsLight, setStatsLight] = useState([])
 
     const getTiposParaTab = (tab) => {
-        const tipos = categorias[tab]
         if (tab === 'otros') return null
-        return tipos || []
+        return tiposPorTab[tab] || []
     }
 
     useEffect(() => {
@@ -283,8 +299,7 @@ const useBienes = () => {
                     query = query.in('tipo_equipo', tipos)
                 }
             } else {
-                const excluir = [...categorias.computo, ...categorias.impresoras, ...categorias.perifericos, ...categorias.consumibles]
-                query = query.not('tipo_equipo', 'in', excluir)
+                query = query.not('tipo_equipo', 'in', tiposClasificados)
             }
 
             const { data, error } = await query.order('created_at', { ascending: false })
@@ -1869,15 +1884,14 @@ const useBienes = () => {
 
         if (activeTab === 'estaciones') {
             return true
-        } else if (activeTab === 'computo') {
-            return categorias.computo.includes(bien.tipo_equipo)
-        } else if (activeTab === 'impresoras') {
-            return categorias.impresoras.includes(bien.tipo_equipo)
-        } else if (activeTab === 'perifericos') {
-            return categorias.perifericos.includes(bien.tipo_equipo)
+        } else if (tiposPorTab[activeTab]) {
+            if (!tiposPorTab[activeTab].includes(bien.tipo_equipo)) return false
+            if ((activeTab === 'impresoras' || activeTab === 'perifericos') && subFiltroTipo !== 'todos') {
+                return bien.tipo_equipo === subFiltroTipo
+            }
+            return true
         } else if (activeTab === 'otros') {
-            const todosTipos = [...categorias.computo, ...categorias.impresoras, ...categorias.perifericos, ...categorias.consumibles]
-            return !todosTipos.includes(bien.tipo_equipo) && bien.tipo_equipo !== ''
+            return !tiposClasificados.includes(bien.tipo_equipo) && bien.tipo_equipo !== ''
         }
 
         return true
@@ -1889,7 +1903,7 @@ const useBienes = () => {
 
     useEffect(() => {
         setCurrentPage(1)
-    }, [searchTerm, activeTab, filtroOC])
+    }, [searchTerm, activeTab, filtroOC, subFiltroTipo])
 
     const totalPages = Math.max(1, Math.ceil(filteredBienes.length / PAGE_SIZE))
 
@@ -1902,12 +1916,22 @@ const useBienes = () => {
         return filteredBienes.slice(start, start + PAGE_SIZE)
     }, [filteredBienes, currentPage])
 
+    const contarTipos = (tipos) => statsLight.filter(b => tipos.includes(b.tipo_equipo)).length
+
     const stats = {
         total: statsLight.length,
-        computo: statsLight.filter(b => categorias.computo.includes(b.tipo_equipo)).length,
-        impresoras: statsLight.filter(b => categorias.impresoras.includes(b.tipo_equipo)).length,
-        perifericos: statsLight.filter(b => categorias.perifericos.includes(b.tipo_equipo)).length,
-        consumibles: statsLight.filter(b => categorias.consumibles.includes(b.tipo_equipo)).length,
+        computo: contarTipos(categorias.computo),
+        cpu: contarTipos(tiposPorTab.cpu),
+        laptops: contarTipos(tiposPorTab.laptops),
+        impresoras: contarTipos(tiposPorTab.impresoras),
+        proyectores: contarTipos(tiposPorTab.proyectores),
+        monitores: contarTipos(tiposPorTab.monitores),
+        teclados: contarTipos(tiposPorTab.teclados),
+        perifericos: contarTipos(perifericosSinMonitor),
+        consumibles: contarTipos(categorias.consumibles),
+        otros: statsLight.filter(b => !tiposClasificados.includes(b.tipo_equipo) && b.tipo_equipo !== '').length,
+        perifericosDetalle: Object.fromEntries(perifericosSinMonitor.map(tipo => [tipo, contarTipos([tipo])])),
+        impresorasDetalle: Object.fromEntries(tiposPorTab.impresoras.map(tipo => [tipo, contarTipos([tipo])])),
         activos: statsLight.filter(b => b.estado === 'Activo' || b.estado === 'Disponible').length
     }
 
@@ -1982,6 +2006,7 @@ const useBienes = () => {
         formData, setFormData,
         tonerCountsByDetalle, tonersSinOC, categorias,
         filteredBienes, paginatedData, stats, filtroOC, setFiltroOC,
+        subFiltroTipo, setSubFiltroTipo,
         currentPage, setCurrentPage, totalPages, PAGE_SIZE,
         cargarBienes: cargarBienesPorCategoria, cargarCompras, cargarComprasEquipos, cargarBienesSinOC, cargarCatalogo, loadStats,
         handleAddMoreToCompra, handleCompraClick, handleBatchUpdate,
