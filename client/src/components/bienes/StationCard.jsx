@@ -24,6 +24,7 @@ const determinarEstadoGeneral = (assets) => {
 
 const StationCard = ({ codigoTi, count, assets, onClick }) => {
     const tiposUnicos = [...new Set((assets || []).map(a => a.tipo_equipo).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'es'))
     const total = count ?? (assets?.length || 0)
     const estadoGeneral = determinarEstadoGeneral(assets || [])
     const resumen = [
