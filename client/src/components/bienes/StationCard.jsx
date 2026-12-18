@@ -1,77 +1,81 @@
-import { Card, Badge, Text } from '@fluentui/react-components'
-import { DesktopRegular } from '@fluentui/react-icons'
-
-const tipoAbreviado = (tipo) => {
-    const map = {
-        Laptop: 'Laptop',
-        Desktop: 'Desktop',
-        CPU: 'CPU',
-        Tablet: 'Tablet',
-        'All-in-One': 'All-in-One',
-        Monitor: 'Monitor',
-        Teclado: 'Teclado',
-        Mouse: 'Mouse',
-        Impresora: 'Impresora',
-        Proyector: 'Proyector',
-        Parlantes: 'Parlantes',
-        Diadema: 'Diadema',
-        Webcam: 'Webcam',
-        Router: 'Router',
-        Switch: 'Switch',
-    }
-    const maxLen = 10
-    const short = map[tipo] || tipo
-    return short.length > maxLen ? short.slice(0, maxLen) + '…' : short
-}
-
-const determinarEstadoGeneral = (assets) => {
-    let hasBad = false
-    let hasRegular = false
-    for (const a of assets) {
-        if (a.condicion === 'Malo' || a.condicion === 'Chatarra') hasBad = true
-        else if (a.condicion === 'Regular') hasRegular = true
-    }
-    if (hasBad) return { label: 'Requiere atención', color: 'bg-red-500', textColor: 'text-red-600' }
-    if (hasRegular) return { label: 'Algunos regulares', color: 'bg-amber-500', textColor: 'text-amber-600' }
-    return { label: 'Buen estado', color: 'bg-green-500', textColor: 'text-green-600' }
-}
+import {
+    Button,
+    Card,
+    Menu,
+    MenuItem,
+    MenuList,
+    MenuPopover,
+    MenuTrigger,
+    Text
+} from '@fluentui/react-components'
+import { DesktopRegular, MoreVerticalRegular } from '@fluentui/react-icons'
+import { determinarEstadoGeneral, obtenerTiposUnicos } from './stationUtils'
 
 const StationCard = ({ codigoTi, count, assets, onClick }) => {
-    const tiposUnicos = [...new Set(assets?.map(a => a.tipo_equipo) || [])]
+    const tiposUnicos = obtenerTiposUnicos(assets)
+    const total = count ?? (assets?.length || 0)
     const estadoGeneral = determinarEstadoGeneral(assets || [])
+    const resumen = [
+        tiposUnicos.join(' · '),
+        `${total} ${total === 1 ? 'bien' : 'bienes'}`
+    ].filter(Boolean).join(' · ')
 
     return (
         <Card
-            className="cursor-pointer hover:shadow-sm transition-all border border-gray-100 border-l-2 border-l-blue-400 !p-4 bg-blue-50/20"
+            className="cursor-pointer transition-shadow border border-gray-200 bg-white shadow-sm hover:shadow-md !px-3 !py-2.5"
             onClick={onClick}
         >
-            <div className="space-y-2">
-                <div className="flex items-center justify-between">
+            <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                        <DesktopRegular className="text-blue-600 w-6 h-6 shrink-0" />
+                        <DesktopRegular className="text-gray-400 w-5 h-5 shrink-0" />
                         <Text weight="semibold" size={400} className="truncate">
                             {codigoTi}
                         </Text>
                     </div>
-                    <Badge appearance="filled" size="small" className="shrink-0 ml-2">
-                        {count}
-                    </Badge>
+                    <div className="shrink-0" onClick={(event) => event.stopPropagation()}>
+                        <Menu>
+                            <MenuTrigger>
+                                <Button
+                                    appearance="subtle"
+                                    size="small"
+                                    icon={<MoreVerticalRegular />}
+                                    aria-label={`Acciones de ${codigoTi}`}
+                                    title="Acciones"
+                                />
+                            </MenuTrigger>
+                            <MenuPopover>
+                                <MenuList>
+                                    <MenuItem onClick={onClick}>Ver detalle</MenuItem>
+                                </MenuList>
+                            </MenuPopover>
+                        </Menu>
+                    </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                    {tiposUnicos.map(tipo => (
-                        <span key={tipo} className="text-[11px] bg-blue-50/50 text-gray-500 px-2 py-0.5 rounded-md font-medium">
-                            {tipoAbreviado(tipo)}
+                <p className="text-xs text-gray-500 truncate" title={resumen}>
+                    {resumen}
+                </p>
+
+                {estadoGeneral === 'atencion' && (
+                    <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-red-500 inline-block shrink-0" aria-hidden="true" />
+                        <span className="text-xs font-medium text-red-600">
+                            Requiere atención
                         </span>
-                    ))}
-                </div>
+                    </div>
+                )}
 
-                <div className="flex items-center gap-1.5">
-                    <span className={`w-2 h-2 rounded-full ${estadoGeneral.color} inline-block`} />
-                    <span className={`text-xs font-medium ${estadoGeneral.textColor}`}>
-                        {estadoGeneral.label}
-                    </span>
-                </div>
+                {estadoGeneral === 'regular' && (
+                    <div className="flex items-center gap-1.5">
+                        <span
+                            className="w-1.5 h-1.5 rounded-full bg-gray-400 inline-block shrink-0"
+                            role="img"
+                            aria-label="Algunos regulares"
+                            title="Algunos regulares"
+                        />
+                    </div>
+                )}
             </div>
         </Card>
     )

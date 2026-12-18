@@ -19,6 +19,22 @@ const categorias = {
     otros: []
 }
 
+// Periféricos sin monitores ni teclados: ambos tienen su propia pestaña.
+const perifericosSinMonitor = ['Cámara', 'Webcam', 'Mouse', 'Parlantes', 'Diadema', 'Router', 'Switch']
+
+const tiposPorTab = {
+    cpu: ['CPU'],
+    laptops: ['Laptop'],
+    impresoras: ['Impresora', 'Multifuncional'],
+    proyectores: ['Proyector'],
+    monitores: ['Monitor'],
+    teclados: ['Teclado'],
+    perifericos: perifericosSinMonitor,
+    consumibles: categorias.consumibles
+}
+
+const tiposClasificados = [...categorias.computo, ...categorias.impresoras, ...categorias.perifericos, ...categorias.consumibles]
+
 const emptyForm = {
     tipo_equipo: '',
     marca: '',
@@ -117,6 +133,7 @@ const useBienes = () => {
     const [ocBloqueoInfo, setOcBloqueoInfo] = useState(null)
     const [bienesSinOC, setBienesSinOC] = useState([])
     const [filtroOC, setFiltroOC] = useState('todos')
+    const [subFiltroTipo, setSubFiltroTipo] = useState('todos')
     const [currentPage, setCurrentPage] = useState(1)
     const PAGE_SIZE = 25
 
@@ -127,6 +144,7 @@ const useBienes = () => {
     const { dispatchToast } = useToastController()
     const submittingRef = useRef(false)
     const loadGenRef = useRef(0)
+    const situacionGenRef = useRef(0)
 
     const [tonerCountsByDetalle, setTonerCountsByDetalle] = useState({})
     const [tonersSinOC, setTonersSinOC] = useState([])
@@ -135,6 +153,7 @@ const useBienes = () => {
     const [monitoresDetectados, setMonitoresDetectados] = useState([])
     const [monitorSeleccionadoIndex, setMonitorSeleccionadoIndex] = useState(null)
     const [serieError, setSerieError] = useState('')
+    const [situacionImpresoras, setSituacionImpresoras] = useState({})
 
     async function fetchAgentito(path) {
       const controller = new AbortController()
@@ -172,9 +191,8 @@ const useBienes = () => {
     const [statsLight, setStatsLight] = useState([])
 
     const getTiposParaTab = (tab) => {
-        const tipos = categorias[tab]
         if (tab === 'otros') return null
-        return tipos || []
+        return tiposPorTab[tab] || []
     }
 
     useEffect(() => {
@@ -205,6 +223,55 @@ const useBienes = () => {
 
     const mostrarToast = buildMostrarToast(dispatchToast)
 
+    const cargarSituacionImpresoras = async (items = []) => {
+        const solicitud = ++situacionGenRef.current
+        if (!items.length) {
+            setSituacionImpresoras({})
+            return
+        }
+        setSituacionImpresoras({})
+        try {
+            const ids = items.map(b => b.id)
+            const idsConToner = items
+                .filter(b => ['Impresora', 'Multifuncional'].includes(b.tipo_equipo))
+                .map(b => b.id)
+
+            const [asigRes, tonerRes] = await Promise.all([
+                supabase
+                    .from('asignaciones')
+                    .select('bien_id, fecha_asignacion, numero_acta, persona:personas!fk_asignaciones_persona(*), ambiente:ambientes!fk_asignaciones_ambiente(*, piso:pisos(*))')
+                    .in('bien_id', ids)
+                    .eq('estado_asignacion', 'Activo')
+                    .order('fecha_asignacion', { ascending: false }),
+                idsConToner.length > 0
+                    ? supabase
+                        .from('asignacion_toners')
+                        .select('impresora_id, fecha_asignacion, numero_acta, toner:bienes!asignacion_toners_toner_id_fkey(*)')
+                        .in('impresora_id', idsConToner)
+                        .eq('estado', 'Activo')
+                        .order('fecha_asignacion', { ascending: false })
+                    : Promise.resolve({ data: [], error: null })
+            ])
+
+            if (asigRes.error) console.warn('[useBienes] Error cargando asignaciones activas:', asigRes.error.message)
+            if (tonerRes.error) console.warn('[useBienes] Error cargando tóners activos:', tonerRes.error.message)
+            if (solicitud !== situacionGenRef.current) return
+
+            const mapa = {}
+            ids.forEach(id => { mapa[id] = { asignacion: null, toner: null } })
+            ;(asigRes.data || []).forEach(a => {
+                if (mapa[a.bien_id] && !mapa[a.bien_id].asignacion) mapa[a.bien_id].asignacion = a
+            })
+            ;(tonerRes.data || []).forEach(t => {
+                if (mapa[t.impresora_id] && !mapa[t.impresora_id].toner) mapa[t.impresora_id].toner = t
+            })
+            setSituacionImpresoras(mapa)
+        } catch (error) {
+            console.warn('[useBienes] Error cargando situación de impresoras:', error)
+            if (solicitud === situacionGenRef.current) setSituacionImpresoras({})
+        }
+    }
+
     const cargarBienesPorCategoria = async (tab, forceRefresh = false, gen) => {
         const cacheKey = `bienes_${tab}`
         if (!forceRefresh) {
@@ -212,6 +279,11 @@ const useBienes = () => {
             if (cached) {
                 setBienes(cached)
                 setLoading(false)
+                if (tab === 'impresoras') {
+                    cargarSituacionImpresoras(cached)
+                } else {
+                    situacionGenRef.current++
+                }
                 return
             }
         }
@@ -227,8 +299,7 @@ const useBienes = () => {
                     query = query.in('tipo_equipo', tipos)
                 }
             } else {
-                const excluir = [...categorias.computo, ...categorias.impresoras, ...categorias.perifericos, ...categorias.consumibles]
-                query = query.not('tipo_equipo', 'in', excluir)
+                query = query.not('tipo_equipo', 'in', tiposClasificados)
             }
 
             const { data, error } = await query.order('created_at', { ascending: false })
@@ -237,6 +308,11 @@ const useBienes = () => {
             if (gen && gen !== loadGenRef.current) return
             setCache(cacheKey, data || [])
             setBienes(data || [])
+            if (tab === 'impresoras') {
+                cargarSituacionImpresoras(data || [])
+            } else {
+                situacionGenRef.current++
+            }
         } catch (error) {
             mostrarToast(handleApiError(error, 'cargar bienes'), 'error')
         } finally {
@@ -1808,15 +1884,14 @@ const useBienes = () => {
 
         if (activeTab === 'estaciones') {
             return true
-        } else if (activeTab === 'computo') {
-            return categorias.computo.includes(bien.tipo_equipo)
-        } else if (activeTab === 'impresoras') {
-            return categorias.impresoras.includes(bien.tipo_equipo)
-        } else if (activeTab === 'perifericos') {
-            return categorias.perifericos.includes(bien.tipo_equipo)
+        } else if (tiposPorTab[activeTab]) {
+            if (!tiposPorTab[activeTab].includes(bien.tipo_equipo)) return false
+            if ((activeTab === 'impresoras' || activeTab === 'perifericos') && subFiltroTipo !== 'todos') {
+                return bien.tipo_equipo === subFiltroTipo
+            }
+            return true
         } else if (activeTab === 'otros') {
-            const todosTipos = [...categorias.computo, ...categorias.impresoras, ...categorias.perifericos, ...categorias.consumibles]
-            return !todosTipos.includes(bien.tipo_equipo) && bien.tipo_equipo !== ''
+            return !tiposClasificados.includes(bien.tipo_equipo) && bien.tipo_equipo !== ''
         }
 
         return true
@@ -1828,7 +1903,7 @@ const useBienes = () => {
 
     useEffect(() => {
         setCurrentPage(1)
-    }, [searchTerm, activeTab, filtroOC])
+    }, [searchTerm, activeTab, filtroOC, subFiltroTipo])
 
     const totalPages = Math.max(1, Math.ceil(filteredBienes.length / PAGE_SIZE))
 
@@ -1841,12 +1916,22 @@ const useBienes = () => {
         return filteredBienes.slice(start, start + PAGE_SIZE)
     }, [filteredBienes, currentPage])
 
+    const contarTipos = (tipos) => statsLight.filter(b => tipos.includes(b.tipo_equipo)).length
+
     const stats = {
         total: statsLight.length,
-        computo: statsLight.filter(b => categorias.computo.includes(b.tipo_equipo)).length,
-        impresoras: statsLight.filter(b => categorias.impresoras.includes(b.tipo_equipo)).length,
-        perifericos: statsLight.filter(b => categorias.perifericos.includes(b.tipo_equipo)).length,
-        consumibles: statsLight.filter(b => categorias.consumibles.includes(b.tipo_equipo)).length,
+        computo: contarTipos(categorias.computo),
+        cpu: contarTipos(tiposPorTab.cpu),
+        laptops: contarTipos(tiposPorTab.laptops),
+        impresoras: contarTipos(tiposPorTab.impresoras),
+        proyectores: contarTipos(tiposPorTab.proyectores),
+        monitores: contarTipos(tiposPorTab.monitores),
+        teclados: contarTipos(tiposPorTab.teclados),
+        perifericos: contarTipos(perifericosSinMonitor),
+        consumibles: contarTipos(categorias.consumibles),
+        otros: statsLight.filter(b => !tiposClasificados.includes(b.tipo_equipo) && b.tipo_equipo !== '').length,
+        perifericosDetalle: Object.fromEntries(perifericosSinMonitor.map(tipo => [tipo, contarTipos([tipo])])),
+        impresorasDetalle: Object.fromEntries(tiposPorTab.impresoras.map(tipo => [tipo, contarTipos([tipo])])),
         activos: statsLight.filter(b => b.estado === 'Activo' || b.estado === 'Disponible').length
     }
 
@@ -1921,6 +2006,7 @@ const useBienes = () => {
         formData, setFormData,
         tonerCountsByDetalle, tonersSinOC, categorias,
         filteredBienes, paginatedData, stats, filtroOC, setFiltroOC,
+        subFiltroTipo, setSubFiltroTipo,
         currentPage, setCurrentPage, totalPages, PAGE_SIZE,
         cargarBienes: cargarBienesPorCategoria, cargarCompras, cargarComprasEquipos, cargarBienesSinOC, cargarCatalogo, loadStats,
         handleAddMoreToCompra, handleCompraClick, handleBatchUpdate,
@@ -1947,7 +2033,8 @@ const useBienes = () => {
         resetForm,
         exportando, exportarAExcel,
         mostrarToast,
-        handleSerieBlur, serieError, setSerieError
+        handleSerieBlur, serieError, setSerieError,
+        situacionImpresoras
     }
 }
 

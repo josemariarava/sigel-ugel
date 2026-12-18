@@ -39,30 +39,74 @@ const tipoIcono = (tipo) => {
 export default function DrawerDetalleBien({ open, onClose, bien, onEdit, onDelete }) {
     const [asignacion, setAsignacion] = useState(null)
     const [loadingAsig, setLoadingAsig] = useState(false)
+    const [tonerActivo, setTonerActivo] = useState(null)
+    const [loadingToner, setLoadingToner] = useState(false)
+
+    const esImpresora = ['Impresora', 'Multifuncional'].includes(bien?.tipo_equipo)
 
     useEffect(() => {
-        if (open && bien?.id && (bien.estado === 'Asignado' || bien.estado === 'Activo')) {
+        if (!open || !bien?.id) {
+            setAsignacion(null)
+            setTonerActivo(null)
+            setLoadingAsig(false)
+            setLoadingToner(false)
+            return
+        }
+
+        let cancelado = false
+        setAsignacion(null)
+        setTonerActivo(null)
+
+        if (bien.estado === 'Asignado' || bien.estado === 'Activo') {
             setLoadingAsig(true)
             supabase
                 .from('asignaciones')
                 .select('*, persona:personas!fk_asignaciones_persona(*), ambiente:ambientes!fk_asignaciones_ambiente(*, piso:pisos(*))')
                 .eq('bien_id', bien.id)
+                .eq('estado_asignacion', 'Activo')
                 .order('fecha_asignacion', { ascending: false })
                 .limit(1)
                 .maybeSingle()
                 .then(({ data, error }) => {
+                    if (cancelado) return
                     if (error) {
-                        console.error('[DrawerDetalleBien]', error)
+                        console.error('[DrawerDetalleBien] asignación:', error)
                         return
                     }
-                    if (data) setAsignacion(data)
+                    setAsignacion(data || null)
                 })
-                .catch(err => console.error('[DrawerDetalleBien]', err))
-                .finally(() => setLoadingAsig(false))
+                .catch(err => console.error('[DrawerDetalleBien] asignación:', err))
+                .finally(() => { if (!cancelado) setLoadingAsig(false) })
         } else {
-            setAsignacion(null)
+            setLoadingAsig(false)
         }
-    }, [open, bien?.id, bien?.estado])
+
+        if (['Impresora', 'Multifuncional'].includes(bien.tipo_equipo)) {
+            setLoadingToner(true)
+            supabase
+                .from('asignacion_toners')
+                .select('*, toner:bienes!asignacion_toners_toner_id_fkey(*)')
+                .eq('impresora_id', bien.id)
+                .eq('estado', 'Activo')
+                .order('fecha_asignacion', { ascending: false })
+                .limit(1)
+                .maybeSingle()
+                .then(({ data, error }) => {
+                    if (cancelado) return
+                    if (error) {
+                        console.error('[DrawerDetalleBien] tóner activo:', error)
+                        return
+                    }
+                    setTonerActivo(data || null)
+                })
+                .catch(err => console.error('[DrawerDetalleBien] tóner activo:', err))
+                .finally(() => { if (!cancelado) setLoadingToner(false) })
+        } else {
+            setLoadingToner(false)
+        }
+
+        return () => { cancelado = true }
+    }, [open, bien?.id, bien?.estado, bien?.tipo_equipo])
 
     if (!bien) return null
 
@@ -233,6 +277,61 @@ export default function DrawerDetalleBien({ open, onClose, bien, onEdit, onDelet
                             </div>
                         ) : (
                             <p className="text-sm text-gray-400">Sin asignación activa</p>
+                        )}
+                    </Card>
+                )}
+
+                {/* Tóner instalado */}
+                {esImpresora && (
+                    <Card appearance="outline" className="border-gray-200">
+                        <div className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Tóner instalado</div>
+                        {loadingToner ? (
+                            <Spinner size="tiny" label="Cargando tóner..." labelPosition="after" />
+                        ) : tonerActivo?.toner ? (
+                            <div className="space-y-3 text-sm">
+                                <div className="flex items-center gap-2">
+                                    <Badge appearance="filled" color="success">Con tóner</Badge>
+                                    <span className="font-medium text-gray-800">
+                                        {[tonerActivo.toner.marca, tonerActivo.toner.modelo].filter(Boolean).join(' ')}
+                                        {tonerActivo.toner.color_toner ? ` · ${tonerActivo.toner.color_toner}` : ''}
+                                    </span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <span className="text-gray-400 text-xs">Serie</span>
+                                        <p className="font-mono font-medium mt-0.5">{tonerActivo.toner.serie || '—'}</p>
+                                    </div>
+                                    <div>
+                                        <span className="text-gray-400 text-xs">N° Acta</span>
+                                        <p className="font-medium mt-0.5">{tonerActivo.numero_acta || '—'}</p>
+                                    </div>
+                                    <div>
+                                        <span className="text-gray-400 text-xs">Fecha de asignación</span>
+                                        <p className="font-medium mt-0.5">{tonerActivo.fecha_asignacion || '—'}</p>
+                                    </div>
+                                    {tonerActivo.toner.rendimiento && (
+                                        <div>
+                                            <span className="text-gray-400 text-xs">Rendimiento</span>
+                                            <p className="font-medium mt-0.5">{tonerActivo.toner.rendimiento}</p>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        ) : tonerActivo ? (
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <Badge appearance="filled" color="success">Con tóner</Badge>
+                                <span className="text-sm text-gray-500">Tóner asignado sin datos de catálogo</span>
+                                {tonerActivo.numero_acta && (
+                                    <span className="text-xs text-gray-400">Acta: {tonerActivo.numero_acta}</span>
+                                )}
+                            </div>
+                        ) : (
+                            <div className="flex items-center gap-2">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-gray-100 text-gray-500">
+                                    Sin tóner
+                                </span>
+                                <span className="text-xs text-gray-400">No hay una asignación activa de tóner para esta impresora</span>
+                            </div>
                         )}
                     </Card>
                 )}

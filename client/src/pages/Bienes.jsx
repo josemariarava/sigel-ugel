@@ -5,14 +5,12 @@ import {
     AddRegular,
     SearchRegular,
     ArrowSyncRegular,
-    LaptopRegular,
-    PrintRegular,
-    KeyboardRegular,
     CartRegular,
     DesktopRegular,
     DocumentRegular,
-    WindowDevToolsFilled,
-    MoreHorizontalRegular
+    MoreHorizontalRegular,
+    TableRegular,
+    BoardRegular
 } from '@fluentui/react-icons'
 import {
     Button,
@@ -72,6 +70,8 @@ const Bienes = () => {
         formData,
         tonerCountsByDetalle, tonersSinOC, categorias,
         filteredBienes, paginatedData, stats, filtroOC, setFiltroOC,
+        subFiltroTipo, setSubFiltroTipo,
+        situacionImpresoras,
         currentPage, setCurrentPage, totalPages, PAGE_SIZE,
         cargarBienes,
         cargarCompras, cargarComprasEquipos, cargarBienesSinOC,
@@ -112,6 +112,7 @@ const Bienes = () => {
     }
 
     const [selectedIds, setSelectedIds] = useState(new Set())
+    const [vistaEstaciones, setVistaEstaciones] = useState('tabla')
     const [batchCondicion, setBatchCondicion] = useState('')
     const [batchUpdating, setBatchUpdating] = useState(false)
     const [selectedTonerDetail, setSelectedTonerDetail] = useState(null)
@@ -123,7 +124,7 @@ const Bienes = () => {
 
     useEffect(() => {
         setSelectedIds(new Set())
-    }, [searchTerm, activeTab, filtroOC])
+    }, [searchTerm, activeTab, filtroOC, subFiltroTipo])
 
     useEffect(() => {
         const params = new URLSearchParams(location.search)
@@ -170,7 +171,7 @@ const Bienes = () => {
                 if (tonersActivos && tonersActivos.length > 0) {
                     const impresorasBloqueadas = tonersActivos.map(t => {
                         const bien = filteredBienes.find(b => b.id === t.impresora_id)
-                        return bien ? `${b.marca} ${b.modelo} (${b.serie || 'sin serie'})` : t.impresora_id
+                        return bien ? `${bien.marca} ${bien.modelo} (${bien.serie || 'sin serie'})` : t.impresora_id
                     })
                     mostrarToast(
                         `⚠️ No se puede cambiar condición. ${tonersActivos.length} impresora(s) tienen tóner activo: ${impresorasBloqueadas.join(', ')}`,
@@ -240,27 +241,51 @@ const Bienes = () => {
     }
 
     const tabsConfig = [
-        { id: 'estaciones', label: 'Equipos de Cómputo', icon: DesktopRegular },
-        { id: 'computo', label: 'CPU y Laptops', icon: LaptopRegular, badge: stats.computo },
-        { id: 'impresoras', label: 'Impresoras y Proyectores', icon: PrintRegular, badge: stats.impresoras },
-        { id: 'perifericos', label: 'Periféricos', icon: KeyboardRegular, badge: stats.perifericos },
-        { id: 'consumibles', label: 'Consumibles', icon: CartRegular, badge: stats.consumibles },
-        { id: 'equipos', label: 'Equipos por OC', icon: DesktopRegular },
-        { id: 'otros', label: 'Otros Equipos', icon: WindowDevToolsFilled },
+        { id: 'estaciones', label: 'Estaciones' },
+        { id: 'equipos', label: 'Por OC' },
+        { id: 'cpu', label: 'CPU', badge: stats.cpu, iniciaCategorias: true },
+        { id: 'laptops', label: 'Laptops', badge: stats.laptops },
+        { id: 'impresoras', label: 'Impresoras', badge: stats.impresoras },
+        { id: 'proyectores', label: 'Proyectores', badge: stats.proyectores },
+        { id: 'monitores', label: 'Monitores', badge: stats.monitores },
+        { id: 'teclados', label: 'Teclados', badge: stats.teclados },
+        { id: 'perifericos', label: 'Periféricos', badge: stats.perifericos },
+        { id: 'consumibles', label: 'Consumibles', badge: stats.consumibles },
+        { id: 'otros', label: 'Otros', badge: stats.otros }
     ]
+
+    const mostrarTipo =
+        activeTab === 'otros' ||
+        (activeTab === 'perifericos' && subFiltroTipo === 'todos')
+
+    const chipsTipo = activeTab === 'impresoras'
+        ? [
+            { tipo: 'todos', label: 'Todos', count: stats.impresoras },
+            { tipo: 'Impresora', label: 'Impresoras', count: stats.impresorasDetalle.Impresora },
+            { tipo: 'Multifuncional', label: 'Multifuncionales', count: stats.impresorasDetalle.Multifuncional }
+        ]
+        : [
+            { tipo: 'todos', label: 'Todos', count: stats.perifericos },
+            { tipo: 'Cámara', label: 'Cámaras fotográficas', count: stats.perifericosDetalle['Cámara'] },
+            { tipo: 'Webcam', label: 'Cámaras web', count: stats.perifericosDetalle.Webcam },
+            { tipo: 'Mouse', label: 'Mouse', count: stats.perifericosDetalle.Mouse },
+            { tipo: 'Parlantes', label: 'Parlantes', count: stats.perifericosDetalle.Parlantes },
+            { tipo: 'Diadema', label: 'Diademas', count: stats.perifericosDetalle.Diadema },
+            { tipo: 'Router', label: 'Routers', count: stats.perifericosDetalle.Router },
+            { tipo: 'Switch', label: 'Switches', count: stats.perifericosDetalle.Switch }
+        ]
 
     return (
         <div className="p-1 space-y-6">
             {/* Header Principal */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-800">
-                        Gestión de Bienes
-                        <span className="text-base font-semibold text-gray-400 ml-2">· Total: {stats.total}</span>
-                    </h1>
-                    <p className="text-sm text-gray-500 mt-0.5">Administración del inventario tecnológico</p>
+                    <h1 className="text-2xl font-bold text-gray-800">Gestión de Bienes</h1>
+                    <p className="text-sm text-gray-500 mt-0.5">
+                        Administración del inventario tecnológico · {stats.total} {stats.total === 1 ? 'bien registrado' : 'bienes registrados'}
+                    </p>
                 </div>
-                <div className="flex gap-2 items-center">
+                <div className="flex flex-wrap gap-2 items-center justify-end">
                     <Button
                         appearance="primary"
                         icon={<AddRegular />}
@@ -273,7 +298,7 @@ const Bienes = () => {
                     </Button>
                     <Menu>
                         <MenuTrigger>
-                            <Button icon={<MoreHorizontalRegular />} appearance="secondary">Acciones</Button>
+                            <Button icon={<MoreHorizontalRegular />} appearance="secondary" className="!text-gray-700">Acciones</Button>
                         </MenuTrigger>
                         <MenuPopover>
                             <MenuList>
@@ -297,47 +322,43 @@ const Bienes = () => {
             </div>
 
             {/* TABS DE NAVEGACIÓN */}
-            <TabList selectedValue={activeTab} onTabSelect={(_, d) => setActiveTab(d.value)}>
-                {tabsConfig.map(({ id, label, icon: Icon, badge }) => (
-                    <Tab key={id} value={id} icon={<Icon />}>
-                        {label}
-                        {badge !== undefined && <Badge appearance="filled" size="small">{badge}</Badge>}
-                    </Tab>
-                ))}
-            </TabList>
+            <div className="max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]">
+                <TabList
+                    selectedValue={activeTab}
+                    onTabSelect={(_, d) => {
+                        setActiveTab(d.value)
+                        setSubFiltroTipo('todos')
+                    }}
+                    className="min-w-max flex-nowrap"
+                >
+                    {tabsConfig.map(({ id, label, badge, iniciaCategorias }) => (
+                        <Tab
+                            key={id}
+                            value={id}
+                            className={`!min-h-0 !py-1.5 !px-2.5 !text-xs whitespace-nowrap !font-normal [&[aria-selected='true']]:!font-medium ${iniciaCategorias ? '!ml-2 !border-l !border-gray-200 !pl-3' : ''}`}
+                        >
+                            {label}
+                            {badge !== undefined && (
+                                <span className="ml-1 text-xs font-normal text-gray-500 tabular-nums">({badge})</span>
+                            )}
+                        </Tab>
+                    ))}
+                </TabList>
+            </div>
 
-            {/* Barra de Búsqueda */}
-            <Card className="!p-3">
-                <div className="flex gap-3 items-center">
-                    <div className="flex-1">
-                        <Input
-                            placeholder="Buscar por tipo, marca, modelo, código patrimonial, serie o código TI..."
-                            contentBefore={<SearchRegular />}
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full"
-                        />
-                    </div>
-                    <Button
-                        icon={<ArrowSyncRegular />}
-                        onClick={() => {
-                            if (activeTab === 'consumibles') {
-                                cargarCompras(searchTerm)
-                            } else if (activeTab === 'equipos') {
-                                cargarComprasEquipos(searchTerm)
-                                cargarBienesSinOC()
-                            } else {
-                                cargarBienes(activeTab)
-                            }
-                        }}
-                        appearance="subtle"
-                        size="small"
-                    >
-                        Sincronizar
-                    </Button>
+            {/* Barra de Búsqueda y filtros */}
+            <div className="flex flex-wrap items-center gap-2">
+                <div className="flex-1 min-w-[220px]">
+                    <Input
+                        placeholder="Buscar por tipo, marca, modelo, código patrimonial, serie o código TI..."
+                        contentBefore={<SearchRegular />}
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full"
+                    />
                 </div>
                 {activeTab !== 'consumibles' && activeTab !== 'equipos' && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                         <span className="text-xs text-gray-500 font-medium whitespace-nowrap">OC:</span>
                         <Select value={filtroOC} onChange={(e) => setFiltroOC(e.target.value)} size="small">
                             <option value="todos">Todos</option>
@@ -346,7 +367,77 @@ const Bienes = () => {
                         </Select>
                     </div>
                 )}
-            </Card>
+                <Button
+                    icon={<ArrowSyncRegular />}
+                    onClick={() => {
+                        if (activeTab === 'consumibles') {
+                            cargarCompras(searchTerm)
+                        } else if (activeTab === 'equipos') {
+                            cargarComprasEquipos(searchTerm)
+                            cargarBienesSinOC()
+                        } else {
+                            cargarBienes(activeTab)
+                        }
+                    }}
+                    appearance="subtle"
+                    size="small"
+                >
+                    Sincronizar
+                </Button>
+                {activeTab === 'estaciones' && (
+                    <div
+                        className="flex items-center gap-1 shrink-0"
+                        role="group"
+                        aria-label="Vista de estaciones"
+                    >
+                        <Button
+                            size="small"
+                            appearance={vistaEstaciones === 'tabla' ? 'primary' : 'subtle'}
+                            icon={<TableRegular />}
+                            aria-pressed={vistaEstaciones === 'tabla'}
+                            onClick={() => setVistaEstaciones('tabla')}
+                        >
+                            Tabla
+                        </Button>
+                        <Button
+                            size="small"
+                            appearance={vistaEstaciones === 'tarjetas' ? 'primary' : 'subtle'}
+                            icon={<BoardRegular />}
+                            aria-pressed={vistaEstaciones === 'tarjetas'}
+                            onClick={() => setVistaEstaciones('tarjetas')}
+                        >
+                            Tarjetas
+                        </Button>
+                    </div>
+                )}
+            </div>
+
+            {(activeTab === 'impresoras' || activeTab === 'perifericos') && (
+                <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label={activeTab === 'impresoras' ? 'Filtrar impresoras por tipo' : 'Filtrar periféricos por tipo'}
+                >
+                    {chipsTipo.map(op => {
+                        const activo = subFiltroTipo === op.tipo
+                        return (
+                            <button
+                                key={op.tipo}
+                                type="button"
+                                aria-pressed={activo}
+                                onClick={() => setSubFiltroTipo(op.tipo)}
+                                className={`px-2.5 py-1 rounded-full text-xs transition-colors ${
+                                    activo
+                                        ? 'bg-gray-100 text-gray-800 border border-gray-300 font-medium'
+                                        : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+                                }`}
+                            >
+                                {op.label} <span className="text-gray-400 tabular-nums">({op.count})</span>
+                            </button>
+                        )
+                    })}
+                </div>
+            )}
 
             {/* VISTA POR TAB */}
             {activeTab === 'consumibles' ? (
@@ -362,7 +453,7 @@ const Bienes = () => {
                         <div className="mt-6">
                             <div className="flex items-center gap-2 mb-3">
                                 <span className="text-sm font-semibold text-gray-700">Consumibles sin orden de compra</span>
-                                <Badge appearance="filled" color="brand" size="small">{tonersSinOC.length}</Badge>
+                                <Badge appearance="tint" color="neutral" size="small">{tonersSinOC.length}</Badge>
                             </div>
                             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
                                 {tonersSinOC.map(t => {
@@ -444,6 +535,7 @@ const Bienes = () => {
                     bienes={filteredBienes}
                     handleEdit={handleEdit}
                     handleDelete={handleDelete}
+                    vista={vistaEstaciones}
                 />
             ) : (
                 <>
@@ -472,6 +564,9 @@ const Bienes = () => {
                             handleEdit={handleEdit}
                             handleDelete={handleDelete}
                             onDetailClick={handleBienDetailClick}
+                            mostrarTipo={mostrarTipo}
+                            mostrarSituacionImpresoras={activeTab === 'impresoras'}
+                            situacionImpresoras={situacionImpresoras}
                         />
                     )}
                 </Card>

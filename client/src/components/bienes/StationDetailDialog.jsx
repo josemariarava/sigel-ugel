@@ -39,9 +39,9 @@ const StationDetailDialog = ({ open, onClose, codigoTi, assets, onEdit }) => (
             <DialogBody>
                 <DialogTitle>
                     <div className="flex items-center gap-2">
-                        <LaptopRegular className="text-blue-600" />
+                        <LaptopRegular className="text-gray-500" />
                         <span>Estación: {codigoTi}</span>
-                        <Badge appearance="filled" size="small">{assets?.length || 0} equipos</Badge>
+                        <Badge appearance="tint" color="neutral" size="small">{assets?.length || 0} equipos</Badge>
                     </div>
                 </DialogTitle>
                 <DialogContent>
@@ -64,7 +64,7 @@ const StationDetailDialog = ({ open, onClose, codigoTi, assets, onEdit }) => (
                                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${bien.condicion === 'Bueno' ? 'bg-green-100 text-green-800' : bien.condicion === 'Regular' ? 'bg-amber-100 text-amber-800' : bien.condicion === 'Chatarra' ? 'bg-gray-200 text-gray-700' : 'bg-rose-100 text-rose-800'}`}>
                                                 {bien.condicion}
                                             </span>
-                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${bien.estado === 'Activo' || bien.estado === 'Disponible' ? 'bg-blue-100 text-blue-800' : bien.estado === 'Inactivo' ? 'bg-gray-200 text-gray-800' : 'bg-gray-100 text-gray-500'}`}>
+                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${bien.estado === 'Activo' || bien.estado === 'Disponible' ? 'bg-emerald-50 text-emerald-700' : bien.estado === 'Inactivo' ? 'bg-gray-200 text-gray-800' : 'bg-gray-100 text-gray-500'}`}>
                                                 {bien.estado}
                                             </span>
                                         </div>

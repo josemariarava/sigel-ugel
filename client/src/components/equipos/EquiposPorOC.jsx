@@ -92,7 +92,7 @@ const EquiposPorOC = ({ compras, bienesSinOC = [], onCompraClick, onAgregarMas, 
                         <div className="p-4">
                             <div className="flex items-start justify-between mb-3">
                                 <div>
-                                    <h3 className="text-lg font-bold text-blue-700">
+                                    <h3 className="text-lg font-bold text-gray-900">
                                         O/C {compra.orden_compra}
                                     </h3>
                                     <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
@@ -100,7 +100,7 @@ const EquiposPorOC = ({ compras, bienesSinOC = [], onCompraClick, onAgregarMas, 
                                             {compra.razon_social || 'Sin proveedor'}
                                         </p>
                                         {compra.ruc && (
-                                            <span className="text-[10px] bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded font-mono">
+                                            <span className="text-[10px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded font-mono">
                                                 RUC {compra.ruc}
                                             </span>
                                         )}
@@ -116,7 +116,7 @@ const EquiposPorOC = ({ compras, bienesSinOC = [], onCompraClick, onAgregarMas, 
                                         )}
                                     </div>
                                 </div>
-                                <Badge appearance="filled" color="brand" size="medium">
+                                <Badge appearance="tint" color="neutral" size="medium">
                                     {totalEquipos} equipo(s)
                                 </Badge>
                             </div>
@@ -145,7 +145,7 @@ const EquiposPorOC = ({ compras, bienesSinOC = [], onCompraClick, onAgregarMas, 
                             </div>
                         )}
 
-                        <div className="border-t border-gray-100 px-4 py-2 bg-gradient-to-r from-blue-50 to-transparent flex justify-between items-center">
+                        <div className="border-t border-gray-100 px-4 py-2 bg-gradient-to-r from-gray-50 to-transparent flex justify-between items-center">
                             <div className="flex items-center gap-2">
                                 <Button
                                     appearance="outline"
@@ -158,7 +158,7 @@ const EquiposPorOC = ({ compras, bienesSinOC = [], onCompraClick, onAgregarMas, 
                                 >
                                     Eliminar
                                 </Button>
-                                <span className="text-xs text-gray-400 group-hover:text-blue-600 transition-colors">
+                                <span className="text-xs text-gray-400 group-hover:text-gray-600 transition-colors">
                                     👆 Haz clic para ver detalle
                                 </span>
                             </div>
@@ -171,11 +171,11 @@ const EquiposPorOC = ({ compras, bienesSinOC = [], onCompraClick, onAgregarMas, 
                                         e.stopPropagation()
                                         onAgregarMas(compra)
                                     }}
-                                    className="text-blue-600 hover:text-blue-800"
+                                    className="!text-gray-600 hover:!text-gray-800"
                                 >
                                     + Agregar más
                                 </Button>
-                                <span className="text-xs font-medium text-blue-600">Ver equipos →</span>
+                                <span className="text-xs font-medium text-gray-600">Ver equipos →</span>
                             </div>
                         </div>
                     </Card>

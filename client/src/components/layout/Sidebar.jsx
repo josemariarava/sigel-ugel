@@ -81,7 +81,8 @@ const Sidebar = ({ activePage, onPageChange, collapsed, onToggleCollapse, mobile
                                 showDelay={300}
                             >
                                 <Button
-                                    appearance={isActive ? 'primary' : 'transparent'}
+                                    appearance="transparent"
+                                    aria-current={isActive ? 'page' : undefined}
                                     onClick={() => {
                                         if (hasSubItems && !collapsed) {
                                             toggleSubMenu(item.id)
@@ -93,14 +94,13 @@ const Sidebar = ({ activePage, onPageChange, collapsed, onToggleCollapse, mobile
                                     onMouseEnter={() => setHoveredItem(item.id)}
                                     onMouseLeave={() => setHoveredItem(null)}
                                     className={`
-                                        w-full !justify-start !text-sm !font-medium mb-1
+                                        w-full !justify-start !text-sm !font-medium mb-1 rounded-lg
                                         transition-all duration-200
                                         ${isActive 
-                                            ? '!bg-blue-50 !text-blue-700 border-l-2 border-blue-600 rounded-none !rounded-r-lg' 
-                                            : '!text-gray-600 hover:!text-gray-800 hover:!bg-gray-50 rounded-lg'
+                                            ? '!bg-blue-50 !text-blue-700' 
+                                            : '!text-gray-600 hover:!text-gray-800 hover:!bg-gray-50'
                                         }
                                         ${collapsed ? '!justify-center !px-2' : '!px-3'}
-                                        ${collapsed && isActive ? '!border-l-4 !border-l-blue-600' : ''}
                                     `}
                                     icon={<Icon className={`${isActive ? 'text-blue-600' : 'text-gray-400 group-hover:text-gray-600'} transition-colors duration-200`} />}
                                 >
@@ -110,8 +110,9 @@ const Sidebar = ({ activePage, onPageChange, collapsed, onToggleCollapse, mobile
                                     
                                     {!collapsed && item.badge && (
                                         <Badge 
-                                            appearance={isActive ? "filled" : "tint"}
-                                            className={`ml-2 ${isActive ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/10 text-blue-600'}`}
+                                            appearance="tint"
+                                            color="neutral"
+                                            className={`ml-2 ${isActive ? '!bg-blue-100 !text-blue-700' : ''}`}
                                         >
                                             {item.badge}
                                         </Badge>
@@ -143,8 +144,8 @@ const Sidebar = ({ activePage, onPageChange, collapsed, onToggleCollapse, mobile
                                                     w-full !justify-start !text-sm !py-2 !px-3
                                                     transition-all duration-200
                                                     ${isSubActive
-                                                        ? '!bg-blue-50 !text-blue-700 border-l-2 border-blue-600'
-                                                        : '!text-gray-500 hover:!text-gray-700 hover:!bg-gray-50'
+                                                        ? '!bg-blue-50 !text-blue-700 rounded-lg'
+                                                        : '!text-gray-500 hover:!text-gray-700 hover:!bg-gray-50 rounded-lg'
                                                     }
                                                 `}
                                                 icon={<SubIcon className="w-4 h-4" />}
@@ -160,41 +161,23 @@ const Sidebar = ({ activePage, onPageChange, collapsed, onToggleCollapse, mobile
                 })}
             </nav>
 
-            {/* Footer con información de usuario */}
+            {/* Footer con avatar de usuario */}
             <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-200 bg-gray-50">
-                {!collapsed ? (
-                    <div className="flex items-center gap-3">
-                        <div className="relative">
-                            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
-                                <span className="text-white font-bold text-sm">
-                                    {user?.user_metadata?.nombre
-                                        ? user.user_metadata.nombre.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
-                                        : user?.email?.slice(0, 2).toUpperCase() || '??'}
-                                </span>
-                            </div>
-                            <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white"></div>
+                <div className="flex justify-center">
+                    <div
+                        className="relative"
+                        title={user?.user_metadata?.nombre || user?.email || 'Usuario'}
+                    >
+                        <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
+                            <span className="text-white font-bold text-sm">
+                                {user?.user_metadata?.nombre
+                                    ? user.user_metadata.nombre.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
+                                    : user?.email?.slice(0, 2).toUpperCase() || '??'}
+                            </span>
                         </div>
-                        <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium text-gray-800 truncate">
-                                {user?.user_metadata?.nombre || user?.email?.split('@')[0] || 'Usuario'}
-                            </p>
-                            <p className="text-xs text-gray-400 truncate">{user?.email || ''}</p>
-                        </div>
+                        <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white"></div>
                     </div>
-                ) : (
-                    <div className="flex justify-center">
-                        <div className="relative">
-                            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
-                                <span className="text-white font-bold text-sm">
-                                    {user?.user_metadata?.nombre
-                                        ? user.user_metadata.nombre.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
-                                        : user?.email?.slice(0, 2).toUpperCase() || '??'}
-                                </span>
-                            </div>
-                            <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white"></div>
-                        </div>
-                    </div>
-                )}
+                </div>
             </div>
         </div>
     )
