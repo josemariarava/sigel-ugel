@@ -170,7 +170,7 @@ const Bienes = () => {
                 if (tonersActivos && tonersActivos.length > 0) {
                     const impresorasBloqueadas = tonersActivos.map(t => {
                         const bien = filteredBienes.find(b => b.id === t.impresora_id)
-                        return bien ? `${b.marca} ${b.modelo} (${b.serie || 'sin serie'})` : t.impresora_id
+                        return bien ? `${bien.marca} ${bien.modelo} (${bien.serie || 'sin serie'})` : t.impresora_id
                     })
                     mostrarToast(
                         `⚠️ No se puede cambiar condición. ${tonersActivos.length} impresora(s) tienen tóner activo: ${impresorasBloqueadas.join(', ')}`,
