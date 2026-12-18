@@ -72,6 +72,7 @@ const Bienes = () => {
         formData,
         tonerCountsByDetalle, tonersSinOC, categorias,
         filteredBienes, paginatedData, stats, filtroOC, setFiltroOC,
+        situacionImpresoras,
         currentPage, setCurrentPage, totalPages, PAGE_SIZE,
         cargarBienes,
         cargarCompras, cargarComprasEquipos, cargarBienesSinOC,
@@ -472,6 +473,8 @@ const Bienes = () => {
                             handleEdit={handleEdit}
                             handleDelete={handleDelete}
                             onDetailClick={handleBienDetailClick}
+                            mostrarSituacionImpresoras={activeTab === 'impresoras'}
+                            situacionImpresoras={situacionImpresoras}
                         />
                     )}
                 </Card>

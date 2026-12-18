@@ -53,7 +53,92 @@ const tipoIcono = (tipo) => {
     return map[tipo] || null
 }
 
-const BienesTable = ({ filteredBienes, paginatedData, selectedIds, toggleSelect, toggleSelectAll, handleEdit, handleDelete, onDetailClick }) => {
+const TIPOS_CON_TONER = ['Impresora', 'Multifuncional']
+
+const textoPersona = (persona) => persona
+    ? [persona.apellidos, persona.nombres].filter(Boolean).join(', ')
+    : ''
+
+const textoPiso = (piso) => piso
+    ? (piso.nombre || (piso.numero != null ? `Piso ${piso.numero}` : ''))
+    : ''
+
+const AsignacionCelda = ({ situacion }) => {
+    if (!situacion) {
+        return <span className="text-xs text-gray-300">—</span>
+    }
+    const asignacion = situacion.asignacion
+    if (!asignacion) {
+        return <span className="text-xs text-gray-400">Sin asignar</span>
+    }
+    const persona = textoPersona(asignacion.persona)
+    const ambiente = [
+        asignacion.ambiente?.nombre,
+        textoPiso(asignacion.ambiente?.piso)
+    ].filter(Boolean).join(' · ')
+    return (
+        <div className="flex flex-col min-w-0 max-w-[220px]" title={[persona, ambiente].filter(Boolean).join(' · ') || undefined}>
+            <span className="text-xs font-medium text-gray-700 truncate">{persona || '—'}</span>
+            {ambiente && <span className="text-[11px] text-gray-400 truncate">{ambiente}</span>}
+        </div>
+    )
+}
+
+const TonerCelda = ({ bien, situacion }) => {
+    if (!situacion) {
+        return <span className="text-xs text-gray-300">—</span>
+    }
+    if (!TIPOS_CON_TONER.includes(bien.tipo_equipo)) {
+        return <span className="text-xs text-gray-400">No aplica</span>
+    }
+    const toner = situacion.toner
+    if (!toner) {
+        return (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-gray-100 text-gray-500">
+                Sin tóner
+            </span>
+        )
+    }
+    if (!toner.toner) {
+        return (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-green-100 text-green-800 w-fit">
+                <span className="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0" />
+                Con tóner
+            </span>
+        )
+    }
+    const datosToner = toner.toner
+    const nombre = [datosToner.marca, datosToner.modelo].filter(Boolean).join(' ') || 'Tóner'
+    const detalle = [nombre, datosToner.color_toner].filter(Boolean).join(' · ')
+    const titulo = [
+        detalle,
+        datosToner.serie ? `Serie: ${datosToner.serie}` : null,
+        toner.numero_acta ? `Acta: ${toner.numero_acta}` : null,
+        toner.fecha_asignacion ? `Instalado: ${toner.fecha_asignacion}` : null
+    ].filter(Boolean).join(' · ')
+    return (
+        <div className="flex flex-col gap-0.5 min-w-0 max-w-[200px]" title={titulo}>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-green-100 text-green-800 w-fit">
+                <span className="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0" />
+                Con tóner
+            </span>
+            <span className="text-[11px] text-gray-400 truncate">{detalle}</span>
+        </div>
+    )
+}
+
+const BienesTable = ({
+    filteredBienes,
+    paginatedData,
+    selectedIds,
+    toggleSelect,
+    toggleSelectAll,
+    handleEdit,
+    handleDelete,
+    onDetailClick,
+    mostrarSituacionImpresoras = false,
+    situacionImpresoras = {}
+}) => {
     return (
         <div className="overflow-x-auto">
             <Table className="w-full">
@@ -72,6 +157,12 @@ const BienesTable = ({ filteredBienes, paginatedData, selectedIds, toggleSelect,
                         <TableHeaderCell className="hidden sm:table-cell"><span className="font-semibold">Serie</span></TableHeaderCell>
                         <TableHeaderCell className="hidden md:table-cell"><span className="font-semibold">Condición</span></TableHeaderCell>
                         <TableHeaderCell><span className="font-semibold">Estado</span></TableHeaderCell>
+                        {mostrarSituacionImpresoras && (
+                            <TableHeaderCell className="hidden md:table-cell"><span className="font-semibold">Asignado a</span></TableHeaderCell>
+                        )}
+                        {mostrarSituacionImpresoras && (
+                            <TableHeaderCell className="hidden md:table-cell"><span className="font-semibold">Tóner</span></TableHeaderCell>
+                        )}
                         <TableHeaderCell className="hidden md:table-cell"><span className="font-semibold">Código TI</span></TableHeaderCell>
                         <TableHeaderCell className="hidden sm:table-cell"><span className="font-semibold">O/C</span></TableHeaderCell>
                         <TableHeaderCell><span className="font-semibold">Acciones</span></TableHeaderCell>
@@ -81,7 +172,7 @@ const BienesTable = ({ filteredBienes, paginatedData, selectedIds, toggleSelect,
                 <TableBody>
                     {paginatedData.length === 0 ? (
                         <TableRow>
-                            <TableCell colSpan={10} className="text-center py-12 text-gray-500">
+                            <TableCell colSpan={10 + (mostrarSituacionImpresoras ? 2 : 0)} className="text-center py-12 text-gray-500">
                                 No se encontraron bienes registrados en esta categoría.
                             </TableCell>
                         </TableRow>
@@ -116,6 +207,16 @@ const BienesTable = ({ filteredBienes, paginatedData, selectedIds, toggleSelect,
                                         {bien.estado}
                                     </span>
                                 </TableCell>
+                                {mostrarSituacionImpresoras && (
+                                    <TableCell className="hidden md:table-cell">
+                                        <AsignacionCelda situacion={situacionImpresoras?.[bien.id]} />
+                                    </TableCell>
+                                )}
+                                {mostrarSituacionImpresoras && (
+                                    <TableCell className="hidden md:table-cell">
+                                        <TonerCelda bien={bien} situacion={situacionImpresoras?.[bien.id]} />
+                                    </TableCell>
+                                )}
                                 <TableCell className="hidden md:table-cell font-mono text-xs">{bien.codigo_ti || '-'}</TableCell>
                                 <TableCell className="hidden sm:table-cell">
                                     {bien.compra_equipo_detalle_id || bien.compra_detalle_id || (bien.orden_compra && bien.orden_compra.trim()) ? (
