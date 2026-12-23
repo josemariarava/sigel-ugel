@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabaseClient'
 import { handleApiError } from '../lib/errorHandler'
 import { buildMostrarToast } from '../lib/toastUtils'
 import { createActaCargoPdf, createActaAsignacionPdf, createActaDevolucionPdf } from '../lib/pdfGenerator'
-import { getEstadoColorAsignacion, TIPOS_TONER } from '../lib/utils'
+import { getEstadoColorAsignacion, TIPOS_CONSUMIBLES } from '../lib/utils'
 import { Toast, ToastTitle, ToastBody } from '@fluentui/react-components'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
@@ -290,7 +290,7 @@ export function useAsignaciones(dispatchToast) {
                 .in('estado', [ESTADOS.BIEN.ACTIVO, ESTADOS.BIEN.ASIGNADO, ESTADOS.BIEN.DISPONIBLE])
                 .order('tipo_equipo')
             if (error) throw error
-            const consumibles = [...TIPOS_TONER, 'Cartucho', 'Cinta', 'Batería', 'Cargador']
+            const consumibles = [...TIPOS_CONSUMIBLES, 'Cinta', 'Batería', 'Cargador']
             setBienes((data || []).filter(b => !consumibles.includes(b.tipo_equipo)))
         } catch (error) {
             mostrarToast(handleApiError(error, 'cargar bienes'), 'error')

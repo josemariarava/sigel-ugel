@@ -10,6 +10,7 @@ import {
     Badge
 } from '@fluentui/react-components'
 import {
+    AddRegular,
     CameraRegular,
     EditRegular,
     LaptopRegular,
@@ -33,7 +34,7 @@ const tipoIcono = (tipo) => {
     return map[tipo] || <DesktopKeyboardRegular className="text-gray-400 w-5 h-5" />
 }
 
-const StationDetailDialog = ({ open, onClose, codigoTi, assets, onEdit }) => (
+const StationDetailDialog = ({ open, onClose, codigoTi, assets, onEdit, onAgregarMonitor }) => (
     <Dialog open={open} onOpenChange={(_, d) => { if (!d.open) onClose() }} modalType="modal">
         <DialogSurface>
             <DialogBody>
@@ -82,6 +83,15 @@ const StationDetailDialog = ({ open, onClose, codigoTi, assets, onEdit }) => (
                     </div>
                 </DialogContent>
                 <DialogActions>
+                    {codigoTi && codigoTi !== 'CPU sin estación' && onAgregarMonitor && (
+                        <Button
+                            appearance="primary"
+                            icon={<AddRegular />}
+                            onClick={() => onAgregarMonitor(codigoTi)}
+                        >
+                            Agregar monitor a esta estación
+                        </Button>
+                    )}
                     <Button appearance="secondary" onClick={onClose}>Cerrar</Button>
                 </DialogActions>
             </DialogBody>

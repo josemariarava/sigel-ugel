@@ -15,17 +15,17 @@ export const CAMPOS_POR_TIPO = {
     Multifuncional: { grupos: [], color: true, condicion: true },
     Proyector: { grupos: [], color: true, condicion: true },
     Escáner: { grupos: [], color: true, condicion: true },
-    Plotter: { grupos: [], color: true, condicion: true },
     Cámara: { grupos: [], color: true, condicion: true },
+    Webcam: { grupos: [], color: true, condicion: true },
     Teclado: { grupos: [], color: true, condicion: true },
     Mouse: { grupos: [], color: true, condicion: true },
     Parlantes: { grupos: [], color: true, condicion: true },
+    Diadema: { grupos: [], color: true, condicion: true },
     Router: { grupos: [], color: true, condicion: true },
     Switch: { grupos: [], color: true, condicion: true },
     'Tóner': { grupos: ['toner'], color: false, condicion: false },
     'Contenedor de Tóner (Residuo)': { grupos: ['toner'], color: false, condicion: false },
-    Cartucho: { grupos: [], color: true, condicion: true },
-    Batería: { grupos: [], color: true, condicion: true },
+    Cartucho: { grupos: ['toner'], color: false, condicion: false },
     Otro: { grupos: [], color: true, condicion: true }
 }
 

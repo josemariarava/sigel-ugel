@@ -1,4 +1,5 @@
 export const TIPOS_TONER = ['Tóner', 'Contenedor de Tóner (Residuo)']
+export const TIPOS_CONSUMIBLES = [...TIPOS_TONER, 'Cartucho']
 
 // Devuelve la fecha local del usuario en formato YYYY-MM-DD.
 // Evita el desfase de toISOString() (UTC) en zonas como Perú (UTC-5).

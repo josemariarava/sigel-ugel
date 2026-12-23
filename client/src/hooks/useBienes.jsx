@@ -1,9 +1,30 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { handleApiError } from '../lib/errorHandler'
 import { buildMostrarToast } from '../lib/toastUtils'
-import { TIPOS_TONER } from '../lib/utils'
+import { TIPOS_CONSUMIBLES } from '../lib/utils'
 import { getCamposAplicables } from '../lib/bienesConfig'
+import {
+    esTipoAsistido,
+    esTipoComputo,
+    normalizarDeteccionEquipo,
+    normalizarDeteccionMonitor,
+    tieneDatosDeteccion,
+    esErrorPermisos,
+    normalizarMac
+} from '../lib/agenteUtils'
+import {
+    TIPOS_POR_TAB,
+    TIPOS_CLASIFICADOS,
+    TIPOS_OTROS,
+    CATEGORIAS as categorias,
+    coincideBusquedaBien,
+    cumpleFiltroOCBien,
+    esVisibleEnVista,
+    resolverContextoRegistro,
+    getDestinoTipo
+} from '../lib/bienesTipos'
 import {
     Toast,
     ToastTitle,
@@ -11,29 +32,9 @@ import {
     useToastController
 } from '@fluentui/react-components'
 
-const categorias = {
-    computo: ['Laptop', 'Desktop', 'CPU', 'Tablet', 'All-in-One'],
-    impresoras: ['Impresora', 'Proyector', 'Multifuncional', 'Escáner', 'Plotter'],
-    perifericos: ['Monitor', 'Teclado', 'Mouse', 'Parlantes', 'Diadema', 'Webcam', 'Cámara', 'Router', 'Switch'],
-    consumibles: [...TIPOS_TONER, 'Cartucho', 'Cinta', 'Batería', 'Cargador'],
-    otros: []
-}
-
-// Periféricos sin monitores ni teclados: ambos tienen su propia pestaña.
-const perifericosSinMonitor = ['Cámara', 'Webcam', 'Mouse', 'Parlantes', 'Diadema', 'Router', 'Switch']
-
-const tiposPorTab = {
-    cpu: ['CPU'],
-    laptops: ['Laptop'],
-    impresoras: ['Impresora', 'Multifuncional'],
-    proyectores: ['Proyector'],
-    monitores: ['Monitor'],
-    teclados: ['Teclado'],
-    perifericos: perifericosSinMonitor,
-    consumibles: categorias.consumibles
-}
-
-const tiposClasificados = [...categorias.computo, ...categorias.impresoras, ...categorias.perifericos, ...categorias.consumibles]
+const tiposPorTab = TIPOS_POR_TAB
+const perifericosSinMonitor = TIPOS_POR_TAB.perifericos
+const tiposClasificados = TIPOS_CLASIFICADOS
 
 const emptyForm = {
     tipo_equipo: '',
@@ -75,7 +76,7 @@ const generarSerieUnica = () => {
     return `SIN-SERIE-${rnd}`
 }
 const determinarEstado = (tipoEquipo, condicion) => {
-    if (TIPOS_TONER.includes(tipoEquipo)) return 'Disponible'
+    if (TIPOS_CONSUMIBLES.includes(tipoEquipo)) return 'Disponible'
     if (condicion === 'Chatarra') return 'Dado de Baja'
     if (condicion === 'Malo') return 'Inactivo'
     return 'Activo'
@@ -109,6 +110,7 @@ const useBienes = () => {
     const [editMode, setEditMode] = useState(false)
     const [selectedBien, setSelectedBien] = useState(null)
     const [activeTab, setActiveTab] = useState('estaciones')
+    const [contextoRegistro, setContextoRegistro] = useState(null)
 
     const [marcas, setMarcas] = useState([])
     const [modelos, setModelos] = useState([])
@@ -134,6 +136,7 @@ const useBienes = () => {
     const [bienesSinOC, setBienesSinOC] = useState([])
     const [filtroOC, setFiltroOC] = useState('todos')
     const [subFiltroTipo, setSubFiltroTipo] = useState('todos')
+    const [vistaResetKey, setVistaResetKey] = useState(0)
     const [currentPage, setCurrentPage] = useState(1)
     const PAGE_SIZE = 25
 
@@ -142,6 +145,7 @@ const useBienes = () => {
     const [formData, setFormData] = useState({ ...emptyForm })
 
     const { dispatchToast } = useToastController()
+    const navigate = useNavigate()
     const submittingRef = useRef(false)
     const loadGenRef = useRef(0)
     const situacionGenRef = useRef(0)
@@ -149,46 +153,64 @@ const useBienes = () => {
     const [tonerCountsByDetalle, setTonerCountsByDetalle] = useState({})
     const [tonersSinOC, setTonersSinOC] = useState([])
     const [deleteTarget, setDeleteTarget] = useState(null)
-    const [diagnostico, setDiagnostico] = useState(null)
     const [monitoresDetectados, setMonitoresDetectados] = useState([])
     const [monitorSeleccionadoIndex, setMonitorSeleccionadoIndex] = useState(null)
+    const [agenteEstado, setAgenteEstado] = useState({ fase: 'idle', mensaje: '', advertencia: '' })
+    const [deteccion, setDeteccion] = useState(null)
+    const [conflictoDuplicado, setConflictoDuplicado] = useState(null)
+    const [deteccionPendiente, setDeteccionPendiente] = useState(null)
     const [serieError, setSerieError] = useState('')
     const [situacionImpresoras, setSituacionImpresoras] = useState({})
 
-    async function fetchAgentito(path) {
-      const controller = new AbortController()
-      const timeoutId = setTimeout(() => controller.abort(), 6000)
+    async function fetchAgentito(path, timeoutMs = 30000) {
+      const controllers = []
+      const intentos = AGENTITO_URLS.map(base => {
+        const controller = new AbortController()
+        controllers.push(controller)
+        return new Promise((resolve, reject) => {
+          const timeoutId = setTimeout(() => {
+            controller.abort()
+            reject(new Error('Timeout'))
+          }, timeoutMs)
+          fetch(base + path, { signal: controller.signal })
+            .then(res => {
+              clearTimeout(timeoutId)
+              if (!res.ok) {
+                reject(new Error('Status ' + res.status))
+                return
+              }
+              resolve({ res, controller })
+            })
+            .catch(err => {
+              clearTimeout(timeoutId)
+              reject(err)
+            })
+        })
+      })
       try {
-        const res = await Promise.any(
-          AGENTITO_URLS.map(base => fetch(base + path, { signal: controller.signal }).then(r => {
-            if (!r.ok) throw new Error('Status ' + r.status)
-            return r
-          }))
-        )
-        clearTimeout(timeoutId)
-        return res
+        const ganador = await Promise.any(intentos)
+        controllers.forEach(c => {
+          if (c !== ganador.controller) {
+            try { c.abort() } catch { /* ignorar */ }
+          }
+        })
+        return ganador.res
       } catch {
-        clearTimeout(timeoutId)
+        controllers.forEach(c => {
+          try { c.abort() } catch { /* ignorar */ }
+        })
         return null
-      }
-    }
-
-    async function diagnosticar() {
-      const res = await fetchAgentito('/api/diagnose')
-      if (!res) {
-        setDiagnostico({ error: true, mensaje: 'No se pudo conectar al agentito. Verifica que agentito.exe esté ejecutándose como Administrador.' })
-        return
-      }
-      try {
-        const data = await res.json()
-        setDiagnostico({ error: false, ...data })
-      } catch {
-        setDiagnostico({ error: true, mensaje: 'El agentito respondió pero con datos inválidos.' })
       }
     }
 
     // Stats se calculan desde una query ligera (solo tipo_equipo, sin filtros)
     const [statsLight, setStatsLight] = useState([])
+    const codigosEstacion = useMemo(() => [...new Set(
+        statsLight
+            .filter(b => b?.codigo_ti && esTipoComputo(b.tipo_equipo))
+            .map(b => String(b.codigo_ti).trim())
+            .filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b, 'es')), [statsLight])
 
     const getTiposParaTab = (tab) => {
         if (tab === 'otros') return null
@@ -299,7 +321,10 @@ const useBienes = () => {
                     query = query.in('tipo_equipo', tipos)
                 }
             } else {
-                query = query.not('tipo_equipo', 'in', tiposClasificados)
+                const listaTipos = tiposClasificados
+                    .map(t => `"${String(t).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`)
+                    .join(',')
+                query = query.not('tipo_equipo', 'in', `(${listaTipos})`)
             }
 
             const { data, error } = await query.order('created_at', { ascending: false })
@@ -365,7 +390,7 @@ const useBienes = () => {
         try {
             const { data } = await supabase
                 .from('bienes')
-                .select('tipo_equipo, estado')
+                .select('tipo_equipo, estado, codigo_ti')
             setCache(cacheKey, data || [])
             setStatsLight(data || [])
         } catch (error) {
@@ -392,13 +417,13 @@ const useBienes = () => {
                 supabase
                     .from('bienes')
                     .select('compra_detalle_id, estado')
-                    .in('tipo_equipo', TIPOS_TONER)
+                    .in('tipo_equipo', TIPOS_CONSUMIBLES)
                     .not('compra_detalle_id', 'is', null)
                     .in('estado', ['Disponible', 'Asignado', 'Activo', 'Agotado']),
                 supabase
                     .from('bienes')
                     .select('*')
-                    .in('tipo_equipo', TIPOS_TONER)
+                    .in('tipo_equipo', TIPOS_CONSUMIBLES)
                     .is('compra_detalle_id', null)
                     .order('created_at', { ascending: false })
             ])
@@ -1119,8 +1144,8 @@ const useBienes = () => {
                     next.modelo_id = ''
                 }
 
-                const esTonerNuevo = TIPOS_TONER.includes(value)
-                const esTonerPrevio = TIPOS_TONER.includes(prev.tipo_equipo)
+                const esTonerNuevo = TIPOS_CONSUMIBLES.includes(value)
+                const esTonerPrevio = TIPOS_CONSUMIBLES.includes(prev.tipo_equipo)
 
                 if (!editMode) {
                     const aplicables = getCamposAplicables(value)
@@ -1172,7 +1197,7 @@ const useBienes = () => {
                     next.modelo_id = ''
                 }
             }
-            if (name === 'condicion' && !TIPOS_TONER.includes(prev.tipo_equipo)) {
+            if (name === 'condicion' && !TIPOS_CONSUMIBLES.includes(prev.tipo_equipo)) {
                 if (value === 'Malo' && prev.estado !== 'Inactivo') {
                     next.estado = 'Inactivo'
                 } else if (value === 'Chatarra') {
@@ -1202,76 +1227,23 @@ const useBienes = () => {
         }
         setMonitoresDetectados([])
         setMonitorSeleccionadoIndex(null)
-        if (!editMode) {
-            if (categorias.computo.includes(value)) {
-                intentarAutoDetectar()
-            } else if (value === 'Monitor') {
-                intentarAutoDetectarMonitor()
-            }
-        }
+        setDeteccion(null)
+        setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
+        setConflictoDuplicado(null)
     }
     }
 
-    const intentarAutoDetectar = async () => {
-        try {
-            const res = await fetchAgentito('/api/info')
-            if (!res) {
-                mostrarToast('Agentito no disponible — verifica que agentito.exe esté ejecutándose', 'error')
-                return
-            }
-            const data = await res.json()
-
-            const marcaDetectada = (data.marca || '').trim()
-            const match = marcas.find(m => m.nombre.toLowerCase() === marcaDetectada.toLowerCase())
-            const marcaId = match ? match.id : ''
-            const modeloDetectado = (data.modelo || '').trim()
-            let modeloId = ''
-            if (match) {
-                const modelosDeMarca = modelos.filter(m => m.marca_id === match.id)
-                const modeloMatch = modelosDeMarca.find(m => m.nombre.toLowerCase() === modeloDetectado.toLowerCase())
-                if (modeloMatch) {
-                    modeloId = modeloMatch.id
-                }
-            }
-
-            setFormData(prev => ({
-                ...prev,
-                serie: data.numero_serie || '',
-                marca: marcaDetectada,
-                marca_id: marcaId,
-                modelo: modeloDetectado,
-                modelo_id: modeloId,
-                procesador: data.procesador || '',
-                ram: data.ram || '',
-                almacenamiento: data.almacenamiento || '',
-                tipo_almacenamiento: data.tipo_almacenamiento || '',
-                sistema_operativo: data.sistema_operativo || '',
-                direccion_mac: data.direccion_mac || '',
-            }))
-
-            if (match) {
-                const filtrados = modelos.filter(m => m.marca_id === match.id)
-                setModelosFiltrados(filtrados)
-            }
-
-            mostrarToast('Datos del equipo detectados ✅', 'success')
-        } catch {
-            mostrarToast('Error al leer datos del agentito — intenta de nuevo', 'error')
-        }
-    }
-
-    const aplicarMonitor = (monitor) => {
-        const marcaDetectada = (monitor.marca || '').trim()
+    const aplicarDatosEquipo = (datos) => {
+        const marcaDetectada = datos.marca || ''
         const match = marcas.find(m => m.nombre.toLowerCase() === marcaDetectada.toLowerCase())
         const marcaId = match ? match.id : ''
-        const modeloDetectado = (monitor.modelo || '').trim()
+        const modeloDetectado = datos.modelo || ''
         let modeloId = ''
         if (match) {
-            const modelosDeMarca = modelos.filter(m => m.marca_id === match.id)
-            const modeloMatch = modelosDeMarca.find(m => m.nombre.toLowerCase() === modeloDetectado.toLowerCase())
-            if (modeloMatch) {
-                modeloId = modeloMatch.id
-            }
+            const modeloMatch = modelos.find(
+                m => m.marca_id === match.id && m.nombre.toLowerCase() === modeloDetectado.toLowerCase()
+            )
+            if (modeloMatch) modeloId = modeloMatch.id
         }
 
         setFormData(prev => ({
@@ -1280,41 +1252,201 @@ const useBienes = () => {
             marca_id: marcaId,
             modelo: modeloDetectado,
             modelo_id: modeloId,
-            serie: monitor.serie || '',
-            tamano_pantalla: monitor.tamano_pantalla || '',
+            serie: datos.serie || '',
+            procesador: datos.procesador || '',
+            ram: datos.ram || '',
+            almacenamiento: datos.almacenamiento || '',
+            tipo_almacenamiento: datos.tipo_almacenamiento || '',
+            sistema_operativo: datos.sistema_operativo || '',
+            direccion_mac: datos.direccion_mac || ''
         }))
-
-        if (match) {
-            const filtrados = modelos.filter(m => m.marca_id === match.id)
-            setModelosFiltrados(filtrados)
-        }
+        setModelosFiltrados(match ? modelos.filter(m => m.marca_id === match.id) : [])
     }
 
-    const intentarAutoDetectarMonitor = async () => {
+    const aplicarDatosMonitor = (datos) => {
+        const marcaDetectada = datos.marca || ''
+        const match = marcas.find(m => m.nombre.toLowerCase() === marcaDetectada.toLowerCase())
+        const marcaId = match ? match.id : ''
+        const modeloDetectado = datos.modelo || ''
+        let modeloId = ''
+        if (match) {
+            const modeloMatch = modelos.find(
+                m => m.marca_id === match.id && m.nombre.toLowerCase() === modeloDetectado.toLowerCase()
+            )
+            if (modeloMatch) modeloId = modeloMatch.id
+        }
+
+        setFormData(prev => ({
+            ...prev,
+            marca: marcaDetectada,
+            marca_id: marcaId,
+            modelo: modeloDetectado,
+            modelo_id: modeloId,
+            serie: datos.serie || '',
+            tamano_pantalla: datos.tamano_pantalla || ''
+        }))
+        setModelosFiltrados(match ? modelos.filter(m => m.marca_id === match.id) : [])
+    }
+
+    const procesarDeteccionEquipo = (raw) => {
+        const errores = Array.isArray(raw?.errores) ? raw.errores.filter(Boolean) : []
+        const permisos = raw?.permisos !== false && !errores.some(esErrorPermisos)
+        const datos = normalizarDeteccionEquipo(raw)
+
+        if (!tieneDatosDeteccion(datos)) {
+            if (!permisos) {
+                setAgenteEstado({
+                    fase: 'permission',
+                    mensaje: 'El agente no tiene permisos suficientes para leer los datos del equipo. Ejecuta agentito.exe como Administrador o usa el registro manual.',
+                    advertencia: ''
+                })
+                return
+            }
+            if (raw?.ok === false) {
+                setAgenteEstado({
+                    fase: 'error',
+                    mensaje: raw?.error
+                        ? `El agente reportó un error: ${raw.error}`
+                        : 'El agente no pudo obtener los datos del equipo. Puedes reintentar o continuar manualmente.',
+                    advertencia: ''
+                })
+                return
+            }
+            setAgenteEstado({
+                fase: 'empty',
+                mensaje: 'El agente se conectó, pero no detectó datos del equipo. Puedes completarlos manualmente.',
+                advertencia: ''
+            })
+            return
+        }
+
+        aplicarDatosEquipo(datos)
+        setDeteccion({ origen: 'equipo', datos, fecha: new Date().toISOString() })
+        setAgenteEstado({
+            fase: 'success',
+            mensaje: 'Datos del equipo obtenidos con el agente.',
+            advertencia: !permisos
+                ? 'Algunos datos no se pudieron leer por permisos insuficientes.'
+                : (raw?.ok === false && errores.length ? `Algunos datos no se pudieron leer: ${errores[0]}` : '')
+        })
+    }
+
+    const procesarDeteccionMonitores = (raw) => {
+        const esArreglo = Array.isArray(raw)
+        const errores = esArreglo ? [] : (Array.isArray(raw?.errores) ? raw.errores.filter(Boolean) : [])
+        const permisos = esArreglo ? true : (raw?.permisos !== false && !errores.some(esErrorPermisos))
+        const listaRaw = esArreglo ? raw : (Array.isArray(raw?.monitores) ? raw.monitores : [])
+        const monitores = listaRaw.map(normalizarDeteccionMonitor).filter(tieneDatosDeteccion)
+
+        if (monitores.length === 0) {
+            if (!permisos) {
+                setAgenteEstado({
+                    fase: 'permission',
+                    mensaje: 'El agente no tiene permisos suficientes para consultar los monitores. Ejecuta agentito.exe como Administrador o usa el registro manual.',
+                    advertencia: ''
+                })
+                return
+            }
+            if (!esArreglo && raw?.ok === false) {
+                setAgenteEstado({
+                    fase: 'error',
+                    mensaje: raw?.error
+                        ? `El agente reportó un error: ${raw.error}`
+                        : 'El agente no pudo consultar los monitores conectados.',
+                    advertencia: ''
+                })
+                return
+            }
+            setAgenteEstado({
+                fase: 'empty',
+                mensaje: 'No se detectaron monitores conectados. Verifica que estén encendidos y conectados, o completa el registro manual.',
+                advertencia: ''
+            })
+            return
+        }
+
+        setMonitoresDetectados(monitores)
+        setMonitorSeleccionadoIndex(0)
+        aplicarDatosMonitor(monitores[0])
+        setDeteccion({
+            origen: 'monitor',
+            datos: monitores[0],
+            fecha: new Date().toISOString(),
+            indice: 0,
+            total: monitores.length
+        })
+        setAgenteEstado({
+            fase: 'success',
+            mensaje: monitores.length > 1
+                ? `Se detectaron ${monitores.length} monitores. Selecciona cuál registrar.`
+                : 'Monitor detectado con el agente.',
+            advertencia: !permisos
+                ? 'Algunos datos no se pudieron leer por permisos insuficientes.'
+                : (!esArreglo && raw?.ok === false && errores.length ? `Algunos datos no se pudieron leer: ${errores[0]}` : '')
+        })
+    }
+
+    const obtenerDatosConAgente = async () => {
+        const tipo = formData.tipo_equipo
+        if (!esTipoAsistido(tipo)) return
+
+        setDeteccion(null)
+        setMonitoresDetectados([])
+        setMonitorSeleccionadoIndex(null)
+        setAgenteEstado({ fase: 'checking', mensaje: 'Comprobando conexión con el agente...', advertencia: '' })
+
+        const ping = await fetchAgentito('/api/ping', 4000)
+        if (!ping) {
+            setAgenteEstado({
+                fase: 'unavailable',
+                mensaje: 'No se pudo conectar con el agente. Verifica que agentito.exe esté ejecutándose en este equipo o continúa con el registro manual.',
+                advertencia: ''
+            })
+            return
+        }
+
+        setAgenteEstado({
+            fase: 'loading',
+            mensaje: tipo === 'Monitor'
+                ? 'Buscando monitores conectados...'
+                : 'Obteniendo datos técnicos del equipo...',
+            advertencia: ''
+        })
+
         try {
-            const res = await fetchAgentito('/api/monitor')
+            const endpoint = tipo === 'Monitor' ? '/api/monitor' : '/api/info'
+            const res = await fetchAgentito(endpoint, 30000)
             if (!res) {
-                mostrarToast('Agentito no disponible — verifica que agentito.exe esté ejecutándose', 'error')
+                setAgenteEstado({
+                    fase: 'unavailable',
+                    mensaje: 'El agente no respondió a tiempo. Puedes reintentar o continuar con el registro manual.',
+                    advertencia: ''
+                })
                 return
             }
-            const data = await res.json()
-
-            if (!Array.isArray(data) || data.length === 0) {
-                mostrarToast('No se detectaron monitores conectados', 'error')
+            let raw
+            try {
+                raw = await res.json()
+            } catch {
+                setAgenteEstado({
+                    fase: 'error',
+                    mensaje: 'El agente respondió con datos inválidos. Intenta nuevamente o usa el registro manual.',
+                    advertencia: ''
+                })
                 return
             }
-
-            setMonitoresDetectados(data)
-            setMonitorSeleccionadoIndex(0)
-            aplicarMonitor(data[0])
-
-            if (data.length > 1) {
-                mostrarToast('Se detectaron ' + data.length + ' monitores — selecciona cuál usar abajo', 'success')
+            if (tipo === 'Monitor') {
+                procesarDeteccionMonitores(raw)
             } else {
-                mostrarToast('Monitor detectado ✅', 'success')
+                procesarDeteccionEquipo(raw)
             }
-        } catch {
-            mostrarToast('Error al leer datos del agentito — intenta de nuevo', 'error')
+        } catch (error) {
+            console.warn('[useBienes] Error consultando agente:', error)
+            setAgenteEstado({
+                fase: 'error',
+                mensaje: 'Ocurrió un error al consultar el agente. Puedes reintentar o continuar manualmente.',
+                advertencia: ''
+            })
         }
     }
 
@@ -1322,7 +1454,25 @@ const useBienes = () => {
         const monitor = monitoresDetectados[index]
         if (!monitor) return
         setMonitorSeleccionadoIndex(index)
-        aplicarMonitor(monitor)
+        aplicarDatosMonitor(monitor)
+        setDeteccion({
+            origen: 'monitor',
+            datos: monitor,
+            fecha: new Date().toISOString(),
+            indice: index,
+            total: monitoresDetectados.length
+        })
+    }
+
+    const aplicarDeteccionPendiente = () => {
+        if (!deteccionPendiente) return
+        if (deteccionPendiente.origen === 'monitor') {
+            aplicarDatosMonitor(deteccionPendiente.datos)
+        } else {
+            aplicarDatosEquipo(deteccionPendiente.datos)
+        }
+        setDeteccionPendiente(null)
+        mostrarToast('Datos detectados aplicados. Revisa y guarda los cambios.', 'success')
     }
 
     function normalizeName(str) {
@@ -1434,7 +1584,203 @@ const useBienes = () => {
         } catch { setSerieError('Error al validar la serie') }
     }
 
-    const handleSubmit = async () => {
+    const verEnSuPestana = (destino) => {
+        if (!destino) return
+        const gen = ++loadGenRef.current
+        setActiveTab(destino.tab)
+        setSubFiltroTipo(destino.chip || 'todos')
+        setSearchTerm('')
+        setDebouncedSearch('')
+        setFiltroOC('todos')
+        setCurrentPage(1)
+        setVistaResetKey(k => k + 1)
+        cache.delete(`bienes_${destino.tab}`)
+
+        if (destino.tab === 'consumibles') {
+            setBienes([])
+            cargarCompras('', gen).catch(err => console.warn('[useBienes]', err))
+        } else if (destino.tab === 'equipos') {
+            setBienes([])
+            cargarComprasEquipos('', gen).catch(err => console.warn('[useBienes]', err))
+            cargarBienesSinOC(gen).catch(err => console.warn('[useBienes]', err))
+        } else {
+            cargarBienesPorCategoria(destino.tab, true, gen).catch(err => console.warn('[useBienes]', err))
+        }
+        loadStats(true).catch(err => console.warn('[useBienes]', err))
+    }
+
+    const limpiarEstadoAgente = () => {
+        setMonitoresDetectados([])
+        setMonitorSeleccionadoIndex(null)
+        setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
+        setDeteccion(null)
+        setConflictoDuplicado(null)
+        setDeteccionPendiente(null)
+    }
+
+    const abrirNuevoBien = () => {
+        const contexto = resolverContextoRegistro(activeTab, subFiltroTipo)
+        const tipoInicial = contexto.tipoInicial || ''
+        const base = { ...emptyForm, tipo_equipo: tipoInicial }
+
+        if (tipoInicial) {
+            const esConsumible = TIPOS_CONSUMIBLES.includes(tipoInicial)
+            base.estado = esConsumible ? 'Disponible' : 'Activo'
+            if (esConsumible) base.condicion = 'Bueno'
+        }
+
+        setEditMode(false)
+        setSelectedBien(null)
+        setModelosFiltrados([])
+        limpiarEstadoAgente()
+        setSerieError('')
+        setContextoRegistro(contexto)
+        setFormData(base)
+        setOpenDrawer(true)
+    }
+
+    const abrirNuevoMonitorEstacion = (codigoTi) => {
+        const codigo = String(codigoTi || '').trim()
+        if (!codigo) return
+        const contexto = {
+            modo: 'estacion',
+            grupo: 'estaciones',
+            grupoLabel: 'Monitor',
+            tipoInicial: 'Monitor',
+            subtipos: [],
+            codigoTi: codigo
+        }
+        const base = {
+            ...emptyForm,
+            tipo_equipo: 'Monitor',
+            codigo_ti: codigo,
+            estado: 'Activo',
+            condicion: 'Bueno'
+        }
+
+        setEditMode(false)
+        setSelectedBien(null)
+        setModelosFiltrados([])
+        limpiarEstadoAgente()
+        setSerieError('')
+        setContextoRegistro(contexto)
+        setFormData(base)
+        setOpenDrawer(true)
+    }
+
+    const buscarConflictos = async (datos, excludeId) => {
+        const duros = []
+        const blandos = []
+        const asociacion = []
+        const existentesVistos = new Map()
+
+        const serie = String(datos.serie || '').trim()
+        const patrimonio = String(datos.codigo_patrimonial || '').trim()
+        const codigoTi = String(datos.codigo_ti || '').trim()
+        const macNormalizada = normalizarMac(datos.direccion_mac)
+        const macValida = macNormalizada.length === 12
+
+        const consultas = []
+        consultas.push(
+            serie && !/^SIN-SERIE-/i.test(serie)
+                ? (() => {
+                    let q = supabase.from('bienes').select('*').eq('serie', serie)
+                    if (excludeId) q = q.neq('id', excludeId)
+                    return q
+                })()
+                : Promise.resolve({ data: [], error: null })
+        )
+        consultas.push(
+            patrimonio
+                ? (() => {
+                    let q = supabase.from('bienes').select('*').eq('codigo_patrimonial', patrimonio)
+                    if (excludeId) q = q.neq('id', excludeId)
+                    return q
+                })()
+                : Promise.resolve({ data: [], error: null })
+        )
+        consultas.push(
+            macValida
+                ? supabase.from('bienes').select('*').not('direccion_mac', 'is', null)
+                : Promise.resolve({ data: [], error: null })
+        )
+        consultas.push(
+            codigoTi
+                ? (() => {
+                    let q = supabase.from('bienes').select('*').eq('codigo_ti', codigoTi)
+                    if (excludeId) q = q.neq('id', excludeId)
+                    return q
+                })()
+                : Promise.resolve({ data: [], error: null })
+        )
+
+        const [serieRes, patrimonioRes, macRes, codigoTiRes] = await Promise.all(consultas)
+        if (serieRes.error) throw serieRes.error
+        if (patrimonioRes.error) throw patrimonioRes.error
+        if (macRes.error) throw macRes.error
+        if (codigoTiRes.error) throw codigoTiRes.error
+
+        const registrarExistente = (bien) => {
+            if (bien && !existentesVistos.has(bien.id)) existentesVistos.set(bien.id, bien)
+        }
+
+        ;(serieRes.data || []).forEach(existente => {
+            registrarExistente(existente)
+            duros.push({
+                campo: 'serie',
+                etiqueta: 'Número de serie',
+                valor: serie,
+                mensaje: 'Ya existe un bien registrado con este número de serie.',
+                existente
+            })
+        })
+
+        ;(patrimonioRes.data || []).forEach(existente => {
+            registrarExistente(existente)
+            duros.push({
+                campo: 'codigo_patrimonial',
+                etiqueta: 'Código patrimonial',
+                valor: patrimonio,
+                mensaje: 'Ya existe un bien registrado con este código patrimonial.',
+                existente
+            })
+        })
+
+        ;(macRes.data || []).forEach(existente => {
+            if (!macValida || normalizarMac(existente.direccion_mac) !== macNormalizada) return
+            registrarExistente(existente)
+            blandos.push({
+                campo: 'direccion_mac',
+                etiqueta: 'Dirección MAC',
+                valor: String(datos.direccion_mac || '').trim(),
+                mensaje: 'Otro bien ya tiene registrada esta dirección MAC. Puede ser la misma máquina con otro registro.',
+                existente
+            })
+        })
+
+        ;(codigoTiRes.data || []).forEach(existente => {
+            registrarExistente(existente)
+            if (existente.tipo_equipo === datos.tipo_equipo) {
+                blandos.push({
+                    campo: 'codigo_ti',
+                    etiqueta: 'Código TI',
+                    valor: codigoTi,
+                    mensaje: `Ya existe un bien de tipo ${datos.tipo_equipo} en la estación ${codigoTi}.`,
+                    existente
+                })
+            } else {
+                asociacion.push({
+                    codigoTi,
+                    existente,
+                    mensaje: `Se asociará a la estación ${codigoTi} (ya contiene ${existente.tipo_equipo}).`
+                })
+            }
+        })
+
+        return { duros, blandos, asociacion }
+    }
+
+    const handleSubmit = async (opciones = {}) => {
         if (submittingRef.current) return
         if (!formData.tipo_equipo) {
             mostrarToast('El tipo de equipo es obligatorio', 'error')
@@ -1443,35 +1789,20 @@ const useBienes = () => {
 
         submittingRef.current = true
         try {
-            if (formData.codigo_patrimonial && !(editMode && selectedBien?.codigo_patrimonial === formData.codigo_patrimonial)) {
-                let query = supabase
-                    .from('bienes')
-                    .select('id', { count: 'exact', head: true })
-                    .eq('codigo_patrimonial', formData.codigo_patrimonial)
-                if (editMode && selectedBien?.id) {
-                    query = query.neq('id', selectedBien.id)
-                }
-                const { count } = await query
-                if (count > 0) {
-                    mostrarToast('El código patrimonial ya está registrado para otro bien', 'error')
-                    return
-                }
+            const serieIngresada = String(formData.serie || '').trim()
+            if (/^SIN-SERIE-/i.test(serieIngresada)) {
+                mostrarToast('El patrón "SIN-SERIE-*" está reservado para auto-generación. Deje el campo vacío.', 'error')
+                return
             }
 
-            if (formData.serie?.trim()) {
-                const serieTrim = formData.serie.trim()
-
-                // Si editando y la serie no cambió, saltar validación
-                if (!(editMode && selectedBien?.serie === serieTrim)) {
-                    if (/^SIN-SERIE-/i.test(serieTrim)) {
-                        mostrarToast('El patrón "SIN-SERIE-*" está reservado para auto-generación. Deje el campo vacío.', 'error')
-                        return
-                    }
-                    let query = supabase.from('bienes').select('id', { count: 'exact', head: true }).eq('serie', serieTrim)
-                    if (editMode && selectedBien?.id) query = query.neq('id', selectedBien.id)
-                    const { count } = await query
-                    if (count > 0) { mostrarToast('El número de serie ya está registrado para otro bien', 'error'); return }
-                }
+            const conflictos = await buscarConflictos(formData, editMode ? selectedBien?.id : null)
+            if (conflictos.duros.length > 0) {
+                setConflictoDuplicado({ ...conflictos, esEdicion: editMode })
+                return
+            }
+            if (conflictos.blandos.length > 0 && !opciones.forzarBlandos) {
+                setConflictoDuplicado({ ...conflictos, esEdicion: editMode })
+                return
             }
 
             let marcaId = formData.marca_id
@@ -1523,7 +1854,7 @@ const useBienes = () => {
 
             if (!sanitized.estado) {
                 sanitized.estado = determinarEstado(sanitized.tipo_equipo, sanitized.condicion)
-            } else if (!TIPOS_TONER.includes(sanitized.tipo_equipo)) {
+            } else if (!TIPOS_CONSUMIBLES.includes(sanitized.tipo_equipo)) {
                 if (sanitized.condicion === 'Malo' && sanitized.estado !== 'Inactivo') {
                     sanitized.estado = 'Inactivo'
                 } else if (sanitized.condicion === 'Chatarra') {
@@ -1576,7 +1907,14 @@ const useBienes = () => {
                     .eq('id', selectedBien.id)
 
                 if (error) throw error
-                mostrarToast('Bien actualizado correctamente')
+                mostrarToast(
+                    `Bien existente actualizado correctamente${opciones.forzarBlandos ? ' (duplicado confirmado)' : ''}`,
+                    'success',
+                    {
+                        actionLabel: 'Ir a Asignaciones',
+                        onAction: () => navigate('/asignaciones')
+                    }
+                )
 
                 if (selectedBien?.estado !== sanitized.estado) {
                     const { data: tipoMov } = await supabase
@@ -1602,32 +1940,88 @@ const useBienes = () => {
                     .insert([sanitized])
 
                 if (error) throw error
-                mostrarToast('Bien registrado correctamente')
+
+                const destino = getDestinoTipo(sanitized.tipo_equipo)
+                const visible = esVisibleEnVista(sanitized, {
+                    activeTab,
+                    subFiltroTipo,
+                    searchTerm,
+                    filtroOC,
+                    currentPage,
+                    codigosEstacion
+                })
+                const esContextoEstacion = contextoRegistro?.modo === 'estacion' && contextoRegistro?.codigoTi
+                const estacionDestino = String(sanitized.codigo_ti || '').trim()
+                const monitorVinculado = sanitized.tipo_equipo === 'Monitor' && Boolean(estacionDestino)
+                const etiquetaEstacion = esContextoEstacion
+                    ? contextoRegistro.codigoTi
+                    : (monitorVinculado ? estacionDestino : '')
+                const sufijoDuplicado = opciones.forzarBlandos ? ' (duplicado confirmado)' : ''
+
+                if (!visible && destino) {
+                    mostrarToast(
+                        `${etiquetaEstacion ? 'Monitor agregado a la estación' : 'Bien registrado'}${etiquetaEstacion ? ` ${etiquetaEstacion}` : ''}${sufijoDuplicado}. La vista actual lo oculta; puedes abrirlo en ${destino.destinoLabel}.`,
+                        'success',
+                        {
+                            actionLabel: 'Ver en su pestaña',
+                            onAction: () => verEnSuPestana(destino)
+                        }
+                    )
+                } else {
+                    mostrarToast(
+                        etiquetaEstacion
+                            ? `Monitor agregado a la estación ${etiquetaEstacion}${sufijoDuplicado}`
+                            : `Bien registrado correctamente${sufijoDuplicado}`,
+                        'success',
+                        {
+                            actionLabel: 'Ir a Asignaciones',
+                            onAction: () => navigate('/asignaciones')
+                        }
+                    )
+                }
             }
 
             setOpenDrawer(false)
             resetForm()
+            const gen = ++loadGenRef.current
             cargarCatalogo(true).catch(err => console.warn('[useBienes]', err))
             loadStats(true).catch(err => console.warn('[useBienes]', err))
-            cargarBienesPorCategoria(activeTab, true).catch(err => console.warn('[useBienes]', err))
+            cargarBienesPorCategoria(activeTab, true, gen).catch(err => console.warn('[useBienes]', err))
             if (activeTab === 'consumibles') {
-                cargarCompras(debouncedSearch).catch(err => console.warn('[useBienes]', err))
+                cargarCompras(debouncedSearch, gen).catch(err => console.warn('[useBienes]', err))
             } else if (activeTab === 'equipos') {
-                cargarComprasEquipos(debouncedSearch).catch(err => console.warn('[useBienes]', err))
-                cargarBienesSinOC().catch(err => console.warn('[useBienes]', err))
+                cargarComprasEquipos(debouncedSearch, gen).catch(err => console.warn('[useBienes]', err))
+                cargarBienesSinOC(gen).catch(err => console.warn('[useBienes]', err))
             }
         } catch (error) {
+            const esDuplicado = error?.code === '23505' || /duplicate key|already exists/i.test(String(error?.message || ''))
+            if (esDuplicado && !editMode) {
+                try {
+                    const conflictos = await buscarConflictos(formData, null)
+                    if (conflictos.duros.length > 0) {
+                        setConflictoDuplicado({ ...conflictos, esEdicion: false })
+                        return
+                    }
+                } catch (buscarError) {
+                    console.warn('[useBienes] No se pudo identificar el duplicado:', buscarError)
+                }
+            }
             mostrarToast(handleApiError(error, 'guardar bien'), 'error')
         } finally {
             submittingRef.current = false
         }
     }
 
-    const handleEdit = async (bien) => {
+    const handleEdit = async (bien, opciones = {}) => {
         setEditMode(true)
+        setContextoRegistro(null)
         setSelectedBien(bien)
         setMonitoresDetectados([])
         setMonitorSeleccionadoIndex(null)
+        setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
+        setDeteccion(null)
+        setConflictoDuplicado(null)
+        setDeteccionPendiente(opciones.deteccionPendiente || null)
 
         let resolvedMarcaId = bien.marca_id || ''
         let resolvedModeloId = bien.modelo_id || ''
@@ -1701,6 +2095,22 @@ const useBienes = () => {
             setModelosFiltrados(filtrados)
         }
         setOpenDrawer(true)
+    }
+
+    const cerrarConflictoDuplicado = () => {
+        setConflictoDuplicado(null)
+    }
+
+    const continuarConDuplicado = () => {
+        setConflictoDuplicado(null)
+        handleSubmit({ forzarBlandos: true })
+    }
+
+    const actualizarExistente = async (existente) => {
+        if (!existente) return
+        const pendiente = deteccion ? { ...deteccion } : null
+        setConflictoDuplicado(null)
+        await handleEdit(existente, { deteccionPendiente: pendiente })
     }
 
     const handleDelete = (bien) => {
@@ -1863,24 +2273,21 @@ const useBienes = () => {
     const resetForm = () => {
         setEditMode(false)
         setSelectedBien(null)
+        setContextoRegistro(null)
         setModelosFiltrados([])
         setMonitoresDetectados([])
         setMonitorSeleccionadoIndex(null)
+        setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
+        setDeteccion(null)
+        setConflictoDuplicado(null)
+        setDeteccionPendiente(null)
         setSerieError('')
         setFormData({ ...emptyForm })
     }
 
     const filteredBienes = bienes.filter(bien => {
         if (!bien) return false
-        const matchesSearch =
-            bien.tipo_equipo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            bien.marca?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            bien.modelo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            String(bien.codigo_patrimonial ?? '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            bien.serie?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (bien.codigo_ti || '').toLowerCase().includes(searchTerm.toLowerCase())
-
-        if (!matchesSearch) return false
+        if (!coincideBusquedaBien(bien, searchTerm)) return false
 
         if (activeTab === 'estaciones') {
             return true
@@ -1891,15 +2298,13 @@ const useBienes = () => {
             }
             return true
         } else if (activeTab === 'otros') {
-            return !tiposClasificados.includes(bien.tipo_equipo) && bien.tipo_equipo !== ''
+            if (!Boolean(bien.tipo_equipo) || tiposClasificados.includes(bien.tipo_equipo)) return false
+            if (subFiltroTipo !== 'todos') return bien.tipo_equipo === subFiltroTipo
+            return true
         }
 
         return true
-    }).filter(bien => {
-        if (filtroOC === 'todos') return true
-        const tieneOC = bien.compra_equipo_detalle_id || bien.compra_detalle_id || (bien.orden_compra && bien.orden_compra.trim())
-        return filtroOC === 'conOC' ? !!tieneOC : !tieneOC
-    })
+    }).filter(bien => cumpleFiltroOCBien(bien, filtroOC))
 
     useEffect(() => {
         setCurrentPage(1)
@@ -1928,10 +2333,12 @@ const useBienes = () => {
         monitores: contarTipos(tiposPorTab.monitores),
         teclados: contarTipos(tiposPorTab.teclados),
         perifericos: contarTipos(perifericosSinMonitor),
+        escaneres: contarTipos(tiposPorTab.escaneres),
         consumibles: contarTipos(categorias.consumibles),
-        otros: statsLight.filter(b => !tiposClasificados.includes(b.tipo_equipo) && b.tipo_equipo !== '').length,
+        otros: statsLight.filter(b => !tiposClasificados.includes(b.tipo_equipo) && Boolean(b.tipo_equipo)).length,
         perifericosDetalle: Object.fromEntries(perifericosSinMonitor.map(tipo => [tipo, contarTipos([tipo])])),
         impresorasDetalle: Object.fromEntries(tiposPorTab.impresoras.map(tipo => [tipo, contarTipos([tipo])])),
+        otrosDetalle: Object.fromEntries(TIPOS_OTROS.map(tipo => [tipo, contarTipos([tipo])])),
         activos: statsLight.filter(b => b.estado === 'Activo' || b.estado === 'Disponible').length
     }
 
@@ -1995,6 +2402,8 @@ const useBienes = () => {
         bienes, loading, searchTerm, setSearchTerm,
         openDrawer, setOpenDrawer,
         editMode, selectedBien,
+        contextoRegistro, abrirNuevoBien, abrirNuevoMonitorEstacion,
+        codigosEstacion,
         activeTab, setActiveTab,
         marcas, modelos, modelosFiltrados,
         comprasAgrupadas, openDetalleDrawer, setOpenDetalleDrawer,
@@ -2007,6 +2416,7 @@ const useBienes = () => {
         tonerCountsByDetalle, tonersSinOC, categorias,
         filteredBienes, paginatedData, stats, filtroOC, setFiltroOC,
         subFiltroTipo, setSubFiltroTipo,
+        vistaResetKey,
         currentPage, setCurrentPage, totalPages, PAGE_SIZE,
         cargarBienes: cargarBienesPorCategoria, cargarCompras, cargarComprasEquipos, cargarBienesSinOC, cargarCatalogo, loadStats,
         handleAddMoreToCompra, handleCompraClick, handleBatchUpdate,
@@ -2027,9 +2437,11 @@ const useBienes = () => {
         handleEliminarOC, confirmEliminarOC,
         deleteOCTarget, setDeleteOCTarget,
         ocBloqueoInfo, setOcBloqueoInfo,
-        diagnostico, diagnosticar,
-        intentarAutoDetectarMonitor,
+        agenteEstado, obtenerDatosConAgente,
+        deteccion,
         monitoresDetectados, monitorSeleccionadoIndex, seleccionarMonitor,
+        conflictoDuplicado, cerrarConflictoDuplicado, continuarConDuplicado, actualizarExistente,
+        deteccionPendiente, aplicarDeteccionPendiente,
         resetForm,
         exportando, exportarAExcel,
         mostrarToast,

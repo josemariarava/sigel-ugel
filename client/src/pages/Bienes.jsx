@@ -59,6 +59,8 @@ const Bienes = () => {
         bienes, loading, searchTerm, setSearchTerm,
         openDrawer, setOpenDrawer,
         editMode,
+        contextoRegistro, abrirNuevoBien, abrirNuevoMonitorEstacion,
+        codigosEstacion,
         activeTab, setActiveTab,
         marcas, modelos, modelosFiltrados,
         comprasAgrupadas, openDetalleDrawer, setOpenDetalleDrawer,
@@ -68,9 +70,10 @@ const Bienes = () => {
         prefillCompraId, setPrefillCompraId,
         ambientes,
         formData,
-        tonerCountsByDetalle, tonersSinOC, categorias,
+        tonerCountsByDetalle, tonersSinOC,
         filteredBienes, paginatedData, stats, filtroOC, setFiltroOC,
         subFiltroTipo, setSubFiltroTipo,
+        vistaResetKey,
         situacionImpresoras,
         currentPage, setCurrentPage, totalPages, PAGE_SIZE,
         cargarBienes,
@@ -93,9 +96,11 @@ const Bienes = () => {
         handleEliminarOC, confirmEliminarOC,
         deleteOCTarget, setDeleteOCTarget,
         ocBloqueoInfo, setOcBloqueoInfo,
-        diagnostico, diagnosticar,
-        intentarAutoDetectarMonitor,
+        agenteEstado, obtenerDatosConAgente,
+        deteccion,
         monitoresDetectados, monitorSeleccionadoIndex, seleccionarMonitor,
+        conflictoDuplicado, cerrarConflictoDuplicado, continuarConDuplicado, actualizarExistente,
+        deteccionPendiente, aplicarDeteccionPendiente,
         resetForm,
         exportando, exportarAExcel,
         mostrarToast,
@@ -124,7 +129,7 @@ const Bienes = () => {
 
     useEffect(() => {
         setSelectedIds(new Set())
-    }, [searchTerm, activeTab, filtroOC, subFiltroTipo])
+    }, [searchTerm, activeTab, filtroOC, subFiltroTipo, vistaResetKey])
 
     useEffect(() => {
         const params = new URLSearchParams(location.search)
@@ -247,6 +252,7 @@ const Bienes = () => {
         { id: 'laptops', label: 'Laptops', badge: stats.laptops },
         { id: 'impresoras', label: 'Impresoras', badge: stats.impresoras },
         { id: 'proyectores', label: 'Proyectores', badge: stats.proyectores },
+        { id: 'escaneres', label: 'Escáneres', badge: stats.escaneres },
         { id: 'monitores', label: 'Monitores', badge: stats.monitores },
         { id: 'teclados', label: 'Teclados', badge: stats.teclados },
         { id: 'perifericos', label: 'Periféricos', badge: stats.perifericos },
@@ -255,25 +261,39 @@ const Bienes = () => {
     ]
 
     const mostrarTipo =
-        activeTab === 'otros' ||
-        (activeTab === 'perifericos' && subFiltroTipo === 'todos')
+        (activeTab === 'otros' || activeTab === 'perifericos' || activeTab === 'impresoras') &&
+        subFiltroTipo === 'todos'
 
     const chipsTipo = activeTab === 'impresoras'
         ? [
-            { tipo: 'todos', label: 'Todos', count: stats.impresoras },
-            { tipo: 'Impresora', label: 'Impresoras', count: stats.impresorasDetalle.Impresora },
+            { tipo: 'todos', label: 'Todas', count: stats.impresoras },
+            { tipo: 'Impresora', label: 'Impresoras de escritorio', count: stats.impresorasDetalle.Impresora },
             { tipo: 'Multifuncional', label: 'Multifuncionales', count: stats.impresorasDetalle.Multifuncional }
         ]
-        : [
-            { tipo: 'todos', label: 'Todos', count: stats.perifericos },
-            { tipo: 'Cámara', label: 'Cámaras fotográficas', count: stats.perifericosDetalle['Cámara'] },
-            { tipo: 'Webcam', label: 'Cámaras web', count: stats.perifericosDetalle.Webcam },
-            { tipo: 'Mouse', label: 'Mouse', count: stats.perifericosDetalle.Mouse },
-            { tipo: 'Parlantes', label: 'Parlantes', count: stats.perifericosDetalle.Parlantes },
-            { tipo: 'Diadema', label: 'Diademas', count: stats.perifericosDetalle.Diadema },
-            { tipo: 'Router', label: 'Routers', count: stats.perifericosDetalle.Router },
-            { tipo: 'Switch', label: 'Switches', count: stats.perifericosDetalle.Switch }
-        ]
+        : activeTab === 'otros'
+            ? [
+                { tipo: 'todos', label: 'Todos', count: stats.otros },
+                { tipo: 'Desktop', label: 'Desktop', count: stats.otrosDetalle.Desktop },
+                { tipo: 'Tablet', label: 'Tablet', count: stats.otrosDetalle.Tablet },
+                { tipo: 'All-in-One', label: 'All-in-One', count: stats.otrosDetalle['All-in-One'] },
+                { tipo: 'Otro', label: 'Otro', count: stats.otrosDetalle.Otro }
+            ]
+            : [
+                { tipo: 'todos', label: 'Todos', count: stats.perifericos },
+                { tipo: 'Cámara', label: 'Cámaras fotográficas', count: stats.perifericosDetalle['Cámara'] },
+                { tipo: 'Webcam', label: 'Cámaras web', count: stats.perifericosDetalle.Webcam },
+                { tipo: 'Mouse', label: 'Mouse', count: stats.perifericosDetalle.Mouse },
+                { tipo: 'Parlantes', label: 'Parlantes', count: stats.perifericosDetalle.Parlantes },
+                { tipo: 'Diadema', label: 'Diademas', count: stats.perifericosDetalle.Diadema },
+                { tipo: 'Router', label: 'Routers', count: stats.perifericosDetalle.Router },
+                { tipo: 'Switch', label: 'Switches', count: stats.perifericosDetalle.Switch }
+            ]
+
+    const chipsAriaLabel = activeTab === 'impresoras'
+        ? 'Filtrar impresoras por tipo'
+        : activeTab === 'otros'
+            ? 'Filtrar otros bienes por tipo'
+            : 'Filtrar periféricos por tipo'
 
     return (
         <div className="p-1 space-y-6">
@@ -289,10 +309,7 @@ const Bienes = () => {
                     <Button
                         appearance="primary"
                         icon={<AddRegular />}
-                        onClick={() => {
-                            resetForm()
-                            setOpenDrawer(true)
-                        }}
+                        onClick={abrirNuevoBien}
                     >
                         Nuevo Bien
                     </Button>
@@ -412,11 +429,11 @@ const Bienes = () => {
                 )}
             </div>
 
-            {(activeTab === 'impresoras' || activeTab === 'perifericos') && (
+            {(activeTab === 'impresoras' || activeTab === 'perifericos' || activeTab === 'otros') && (
                 <div
                     className="flex flex-wrap items-center gap-1.5"
                     role="group"
-                    aria-label={activeTab === 'impresoras' ? 'Filtrar impresoras por tipo' : 'Filtrar periféricos por tipo'}
+                    aria-label={chipsAriaLabel}
                 >
                     {chipsTipo.map(op => {
                         const activo = subFiltroTipo === op.tipo
@@ -437,6 +454,13 @@ const Bienes = () => {
                         )
                     })}
                 </div>
+            )}
+
+            {activeTab === 'impresoras' && (
+                <p className="text-xs text-gray-500 -mt-4">
+                    <strong>Impresoras de escritorio:</strong> equipos compactos para uso individual; imprimen y copian, y algunos también escanean.{' '}
+                    <strong>Multifuncionales:</strong> equipos de área que imprimen, copian y escanean.
+                </p>
             )}
 
             {/* VISTA POR TAB */}
@@ -532,9 +556,11 @@ const Bienes = () => {
                 />
             ) : activeTab === 'estaciones' ? (
                 <WorkstationGridView
+                    key={vistaResetKey}
                     bienes={filteredBienes}
                     handleEdit={handleEdit}
                     handleDelete={handleDelete}
+                    onAgregarMonitor={abrirNuevoMonitorEstacion}
                     vista={vistaEstaciones}
                 />
             ) : (
@@ -583,17 +609,25 @@ const Bienes = () => {
                 open={openDrawer}
                 onClose={onCloseDrawer}
                 editMode={editMode}
+                contextoRegistro={contextoRegistro}
                 formData={formData}
                 handleInputChange={handleInputChange}
                 handleSubmit={handleSubmit}
                 marcas={marcas}
                 modelosFiltrados={modelosFiltrados}
-                diagnostico={diagnostico}
-                diagnosticar={diagnosticar}
-                intentarAutoDetectarMonitor={intentarAutoDetectarMonitor}
+                codigosEstacion={codigosEstacion}
+                agenteEstado={agenteEstado}
+                obtenerDatosConAgente={obtenerDatosConAgente}
+                deteccion={deteccion}
                 monitoresDetectados={monitoresDetectados}
                 monitorSeleccionadoIndex={monitorSeleccionadoIndex}
                 seleccionarMonitor={seleccionarMonitor}
+                conflictoDuplicado={conflictoDuplicado}
+                cerrarConflictoDuplicado={cerrarConflictoDuplicado}
+                continuarConDuplicado={continuarConDuplicado}
+                actualizarExistente={actualizarExistente}
+                deteccionPendiente={deteccionPendiente}
+                aplicarDeteccionPendiente={aplicarDeteccionPendiente}
                 ambientes={ambientes}
                 resetForm={resetForm}
                 handleSerieBlur={handleSerieBlur}
