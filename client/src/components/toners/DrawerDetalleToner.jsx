@@ -51,7 +51,7 @@ export default function DrawerDetalleToner({ open, onClose, toner, onEdit, onDel
                 <DrawerHeaderTitle action={<Button appearance="subtle" icon={<DismissRegular />} onClick={onClose} />}>
                     <div>
                         <span className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                            <CartRegular className="text-teal-600" /> {toner.tipo_equipo === 'Contenedor de Tóner (Residuo)' ? 'Detalle del Contenedor' : 'Detalle del Tóner'}
+                            <CartRegular className="text-teal-600" /> {toner.tipo_equipo === 'Contenedor de Tóner (Residuo)' ? 'Detalle del Contenedor' : toner.tipo_equipo === 'Cartucho' ? 'Detalle del Cartucho' : 'Detalle del Tóner'}
                         </span>
                         <p className="text-xs text-gray-500 mt-0.5">Información completa del bien consumible</p>
                     </div>

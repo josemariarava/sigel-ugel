@@ -189,7 +189,7 @@ const BienesTable = ({
                                     <TableCell>
                                         <div className="flex items-center gap-2">
                                             {tipoIcono(bien.tipo_equipo)}
-                                            <b>{bien.tipo_equipo}</b>
+                                            <b>{bien.tipo_equipo === 'Impresora' ? 'Impresora de escritorio' : bien.tipo_equipo}</b>
                                         </div>
                                     </TableCell>
                                 )}

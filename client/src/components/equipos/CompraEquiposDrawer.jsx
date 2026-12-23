@@ -25,7 +25,7 @@ import {
 
 const TIPOS_EQUIPO_OPTGROUPS = [
     { label: '🖥️ Cómputo', options: ['Laptop', 'Desktop', 'CPU', 'All-in-One', 'Tablet'] },
-    { label: '🖨️ Impresión', options: ['Impresora', 'Multifuncional', 'Plotter'] },
+    { label: '🖨️ Impresión', options: ['Impresora', 'Multifuncional'] },
     { label: '📽️ Proyección y Escaneo', options: ['Proyector', 'Escáner'] },
     { label: '🌐 Redes', options: ['Router', 'Switch'] },
     { label: '⌨️ Periféricos', options: ['Monitor', 'Teclado', 'Mouse', 'Parlantes', 'Webcam'] },

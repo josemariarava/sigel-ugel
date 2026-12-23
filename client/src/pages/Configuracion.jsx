@@ -877,7 +877,7 @@ const Configuracion = () => {
                                     {bloqueoInfo?.items.map((item, i) => {
                                         const TipoIcon = item.tipo === 'Compra Tóner' ? CartRegular
                                             : item.tipo === 'Compra Equipo' ? BoxRegular
-                                            : ['Desktop', 'Laptop', 'CPU', 'All-in-One', 'Impresora', 'Multifuncional', 'Monitor', 'Proyector', 'Escáner', 'Plotter', 'Tablet'].includes(item.tipo) ? DesktopRegular
+                                            : ['Desktop', 'Laptop', 'CPU', 'All-in-One', 'Impresora', 'Multifuncional', 'Monitor', 'Proyector', 'Escáner', 'Tablet'].includes(item.tipo) ? DesktopRegular
                                             : TagRegular
                                         return (
                                             <TableRow key={i}>

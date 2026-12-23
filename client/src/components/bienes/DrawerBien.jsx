@@ -9,13 +9,10 @@ import {
     InfoLabel,
     Subtitle2,
     Divider,
-    Caption1,
     Drawer,
     DrawerBody,
     DrawerHeader,
     DrawerHeaderTitle,
-    Badge,
-    Spinner,
     Tab,
     TabList,
     Dialog,
@@ -27,8 +24,13 @@ import {
     MessageBar,
     MessageBarBody
 } from '@fluentui/react-components'
-import { TIPOS_TONER } from '../../lib/utils'
+import { TIPOS_CONSUMIBLES } from '../../lib/utils'
 import { getConfigTipo } from '../../lib/bienesConfig'
+import { esTipoAsistido, resumenBienExistente } from '../../lib/agenteUtils'
+import { getDestinoLabel, getRegistroLabel, getTipoLabel } from '../../lib/bienesTipos'
+import ComboboxTipoBien from './ComboboxTipoBien'
+import ComboboxCatalogo from './ComboboxCatalogo'
+import AgenteDeteccion from './AgenteDeteccion'
 import {
     DismissRegular,
     ChevronDownRegular,
@@ -36,16 +38,11 @@ import {
     PrintRegular,
     CartRegular,
     DesktopRegular,
-    ArrowSyncRegular,
-    CheckmarkCircleRegular,
-    TvRegular,        // ← Usar TvRegular en lugar de MonitorRegular
+    TvRegular,
     CameraRegular,
-    WarningRegular,
     EditRegular,
     DocumentAddRegular,
     DocumentBulletListRegular,
-    ScanRegular,
-    LightbulbRegular,
     ClipboardRegular
 } from '@fluentui/react-icons'
 
@@ -53,40 +50,72 @@ const DrawerBien = ({
     open,
     onClose,
     editMode,
+    contextoRegistro,
     formData,
     handleInputChange,
     handleSubmit,
     marcas,
     modelosFiltrados,
-    diagnostico,
-    diagnosticar,
-    intentarAutoDetectarMonitor,
+    codigosEstacion = [],
+    agenteEstado,
+    obtenerDatosConAgente,
+    deteccion,
     monitoresDetectados,
     monitorSeleccionadoIndex,
     seleccionarMonitor,
+    conflictoDuplicado,
+    cerrarConflictoDuplicado,
+    continuarConDuplicado,
+    actualizarExistente,
+    deteccionPendiente,
+    aplicarDeteccionPendiente,
     ambientes,
     resetForm,
     handleSerieBlur,
     serieError
 }) => {
-    const [detectandoMonitores, setDetectandoMonitores] = useState(false)
-    const [diagnosticando, setDiagnosticando] = useState(false)
     const [formDirty, setFormDirty] = useState(false)
     const [confirmClose, setConfirmClose] = useState(false)
     const [showConfirmSave, setShowConfirmSave] = useState(false)
     const [activeFormTab, setActiveFormTab] = useState('datos')
+    const [cambiandoTipo, setCambiandoTipo] = useState(false)
+    const [modoManualAgente, setModoManualAgente] = useState(false)
+    const [editandoDeteccion, setEditandoDeteccion] = useState(false)
+    const [resumenExpandido, setResumenExpandido] = useState(true)
     const initialFormRef = useRef(null)
     const [showEstadoWarning, setShowEstadoWarning] = useState(false)
     const prevCondicion = useRef(formData.condicion)
     const cfg = getConfigTipo(formData.tipo_equipo)
+    const esContextoEstacion = !editMode && contextoRegistro?.modo === 'estacion'
+    const codigoEstacion = contextoRegistro?.codigoTi || ''
+    const mostrarResumenTecnico = !editMode && Boolean(deteccion) && !editandoDeteccion
+
+    const modoContexto = editMode ? 'tipo' : (contextoRegistro?.modo || 'generico')
+    const subtiposContexto = contextoRegistro?.subtipos || []
+    const tipoPerteneceAlGrupo = Boolean(
+        formData.tipo_equipo && subtiposContexto.some(st => st.value === formData.tipo_equipo)
+    )
+    const mostrarComboTipo = cambiandoTipo || modoContexto === 'generico'
+    const mostrarGrupoChips = modoContexto === 'grupo' && !cambiandoTipo &&
+        (!formData.tipo_equipo || tipoPerteneceAlGrupo)
+    const mostrarCompacto = !mostrarComboTipo && !mostrarGrupoChips && Boolean(formData.tipo_equipo)
+    const registroLabel = getRegistroLabel(formData.tipo_equipo, contextoRegistro?.grupoLabel)
+    const etiquetaTipo = editMode && formData.tipo_equipo
+        ? `Tipo: ${getTipoLabel(formData.tipo_equipo)}`
+        : registroLabel
+    const destinoLabel = getDestinoLabel(formData.tipo_equipo)
 
     useEffect(() => {
         if (open) {
             initialFormRef.current = JSON.stringify(formData)
             setFormDirty(false)
             setActiveFormTab('datos')
+            setCambiandoTipo(false)
+            setModoManualAgente(false)
+            setEditandoDeteccion(false)
+            setResumenExpandido(true)
         }
-    }, [open])
+    }, [open, editMode])
 
     useEffect(() => {
         if (open && initialFormRef.current !== null) {
@@ -124,12 +153,6 @@ const DrawerBien = ({
         }
     }
 
-    const handleDiagnosticarConLoading = async () => {
-        setDetectandoMonitores(true)
-        await intentarAutoDetectarMonitor()
-        setDetectandoMonitores(false)
-    }
-
     return (
         <Drawer
             position="end"
@@ -161,7 +184,14 @@ const DrawerBien = ({
                         <span className="text-lg font-bold text-slate-800 flex items-center gap-2">
                             {editMode ? <><EditRegular /> Editar Registro Patrimonial</> : <><DocumentAddRegular /> Añadir Nuevo Bien al Sistema</>}
                         </span>
-                        <p className="text-xs text-gray-500 mt-0.5">Complete los datos del equipo o bien patrimonial</p>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                            {editMode
+                                ? 'Edita los datos del bien patrimonial'
+                                : registroLabel}
+                            {!editMode && destinoLabel && (
+                                <span className="text-gray-400"> · Destino: {destinoLabel}</span>
+                            )}
+                        </p>
                     </div>
                 </DrawerHeaderTitle>
             </DrawerHeader>
@@ -173,90 +203,176 @@ const DrawerBien = ({
                         <Tab value="administrativo" icon={<DocumentBulletListRegular />}>Administrativo</Tab>
                     </TabList>
 
+                    {deteccionPendiente && (
+                        <MessageBar
+                            intent="info"
+                            layout="multiline"
+                            actions={{
+                                children: (
+                                    <Button appearance="primary" size="small" onClick={aplicarDeteccionPendiente}>
+                                        Aplicar datos detectados
+                                    </Button>
+                                )
+                            }}
+                        >
+                            <MessageBarBody>
+                                Antes de actualizar este bien existente se habían detectado datos técnicos con el agente.
+                                Puedes aplicarlos al formulario para revisarlos y guardar.
+                            </MessageBarBody>
+                        </MessageBar>
+                    )}
+
                     {activeFormTab === 'datos' && (
                         <div className="flex flex-col gap-4">
-                            <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col gap-3">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                                    <Field label="Tipo de Equipo" required>
-                                        <Select name="tipo_equipo" value={formData.tipo_equipo} onChange={handleInputChange} style={{ width: '100%' }}>
-                                            <option value="">Seleccionar tipo...</option>
-                                            <optgroup label="🖥️ Equipos de Cómputo">
-                                                <option value="Laptop">💻 Laptop</option>
-                                                <option value="Desktop">🖥️ Desktop</option>
-                                                <option value="CPU">📦 CPU</option>
-                                                <option value="Tablet">📱 Tablet</option>
-                                                <option value="All-in-One">🖥️ All-in-One</option>
-                                            </optgroup>
-                                            <optgroup label="🖨️ Impresoras y Proyectores">
-                                                <option value="Impresora">🖨️ Impresora</option>
-                                                <option value="Multifuncional">📠 Multifuncional</option>
-                                                <option value="Proyector">📽️ Proyector</option>
-                                                <option value="Escáner">🔍 Escáner</option>
-                                                <option value="Plotter">📐 Plotter</option>
-                                            </optgroup>
-                                            <optgroup label="⌨️ Periféricos">
-                                                <option value="Monitor">🖥️ Monitor</option>
-                                                <option value="Cámara">📷 Cámara</option>
-                                                <option value="Teclado">⌨️ Teclado</option>
-                                                <option value="Mouse">🖱️ Mouse</option>
-                                                <option value="Parlantes">🔊 Parlantes</option>
-                                                <option value="Router">📡 Router</option>
-                                                <option value="Switch">🔌 Switch</option>
-                                            </optgroup>
-                                            <optgroup label="🧴 Consumibles">
-                                                <option value="Tóner">🧴 Tóner</option>
-                                                <option value="Contenedor de Tóner (Residuo)">🗑️ Contenedor de Tóner (Residuo)</option>
-                                                <option value="Cartucho">💦 Cartucho</option>
-                                                <option value="Batería">🔋 Batería</option>
-                                            </optgroup>
-                                            <optgroup label="🔧 Otros">
-                                                <option value="Otro">🔧 Otro</option>
-                                            </optgroup>
-                                        </Select>
-                                    </Field>
-
-                                    <Field
-                                        label={<InfoLabel info="Si se deja vacío, se auto-generará una serie (SIN-SERIE-...)">Número de Serie</InfoLabel>}
-                                        validationMessage={serieError || undefined}
-                                        validationState={serieError ? 'error' : undefined}
-                                    >
-                                        <Input name="serie" value={formData.serie || ''} onChange={handleInputChange} onBlur={handleSerieBlur} placeholder="SN-12345XYZ" style={{ width: '100%' }} />
-                                    </Field>
-
-                                    <Field label="Marca" hint="Escribe para buscar en el catálogo o ingresa una nueva">
-                                        <Input
-                                            name="marca"
-                                            value={formData.marca || ''}
-                                            onChange={handleInputChange}
-                                            placeholder="Escribe o selecciona una marca..."
-                                            list="marca-list"
-                                            contentAfter={<ChevronDownRegular />}
-                                        />
-                                        <datalist id="marca-list">
-                                            {marcas.map(m => (
-                                                <option key={m.id} value={m.nombre} />
-                                            ))}
-                                        </datalist>
-                                    </Field>
-
-                                    <Field label="Modelo" hint="Escribe para buscar en el catálogo o ingresa un nuevo">
-                                        <Input
-                                            name="modelo"
-                                            value={formData.modelo || ''}
-                                            onChange={handleInputChange}
-                                            placeholder={formData.marca_id ? "Escribe o selecciona un modelo..." : "Primero selecciona una marca en el campo superior"}
-                                            list={formData.marca_id ? "modelo-list" : undefined}
-                                            contentAfter={formData.marca_id ? <ChevronDownRegular /> : undefined}
-                                        />
-                                        {formData.marca_id && (
-                                            <datalist id="modelo-list">
-                                                {modelosFiltrados.map(m => (
-                                                    <option key={m.id} value={m.nombre} />
-                                                ))}
-                                            </datalist>
+                            <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col gap-4">
+                                {mostrarComboTipo ? (
+                                    <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+                                        <div className="flex-1 min-w-0">
+                                            <Field
+                                                label="Tipo de Bien"
+                                                required
+                                                hint="Escribe para buscar entre los tipos agrupados"
+                                            >
+                                                <ComboboxTipoBien
+                                                    value={formData.tipo_equipo}
+                                                    onChange={(tipo) => {
+                                                        handleInputChange({ target: { name: 'tipo_equipo', value: tipo } })
+                                                        setCambiandoTipo(false)
+                                                    }}
+                                                />
+                                            </Field>
+                                        </div>
+                                        {cambiandoTipo && modoContexto !== 'generico' && (
+                                            <Button appearance="secondary" onClick={() => setCambiandoTipo(false)}>
+                                                Cancelar
+                                            </Button>
                                         )}
-                                    </Field>
-                                </div>
+                                    </div>
+                                ) : mostrarGrupoChips ? (
+                                    <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 flex flex-col gap-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-sm font-medium text-gray-800">{etiquetaTipo}</span>
+                                            <Button appearance="subtle" size="small" onClick={() => setCambiandoTipo(true)}>
+                                                Cambiar tipo
+                                            </Button>
+                                        </div>
+                                        <div
+                                            className="flex flex-wrap gap-1.5"
+                                            role="group"
+                                            aria-label="Seleccionar subtipo"
+                                        >
+                                            {subtiposContexto.map(st => {
+                                                const activo = formData.tipo_equipo === st.value
+                                                return (
+                                                    <button
+                                                        key={st.value}
+                                                        type="button"
+                                                        aria-pressed={activo}
+                                                        onClick={() => handleInputChange({ target: { name: 'tipo_equipo', value: st.value } })}
+                                                        className={`px-2.5 py-1 rounded-full text-xs transition-colors ${
+                                                            activo
+                                                                ? 'bg-gray-100 text-gray-800 border border-gray-300 font-medium'
+                                                                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+                                                        }`}
+                                                    >
+                                                        {st.label}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
+                                        {!formData.tipo_equipo && (
+                                            <p className="text-xs text-amber-700">
+                                                Selecciona un subtipo para continuar con el registro.
+                                            </p>
+                                        )}
+                                    </div>
+                                ) : mostrarCompacto ? (
+                                    <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 flex items-center justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <p className="text-sm font-medium text-gray-800 truncate">{etiquetaTipo}</p>
+                                            {!editMode && esContextoEstacion ? (
+                                                <p className="text-xs text-blue-700 font-medium">
+                                                    Estación destino: <span className="font-mono">{codigoEstacion}</span>
+                                                </p>
+                                            ) : !editMode && destinoLabel && (
+                                                <p className="text-xs text-gray-500">Destino: {destinoLabel}</p>
+                                            )}
+                                        </div>
+                                        {!esContextoEstacion && (
+                                            <Button appearance="subtle" size="small" onClick={() => setCambiandoTipo(true)}>
+                                                Cambiar tipo
+                                            </Button>
+                                        )}
+                                    </div>
+                                ) : null}
+
+                                {formData.tipo_equipo ? (
+                                    <>
+                                        {!editMode && esTipoAsistido(formData.tipo_equipo) && (
+                                            <AgenteDeteccion
+                                                tipo={formData.tipo_equipo}
+                                                formData={formData}
+                                                agenteEstado={agenteEstado}
+                                                deteccion={deteccion}
+                                                monitoresDetectados={monitoresDetectados}
+                                                monitorSeleccionadoIndex={monitorSeleccionadoIndex}
+                                                seleccionarMonitor={seleccionarMonitor}
+                                                obtenerDatosConAgente={obtenerDatosConAgente}
+                                                modoManual={modoManualAgente}
+                                                onRegistroManual={() => setModoManualAgente(true)}
+                                                onUsarAgente={() => setModoManualAgente(false)}
+                                                editandoManual={editandoDeteccion}
+                                                onEditarManual={() => setEditandoDeteccion(true)}
+                                                onVerResumen={() => setEditandoDeteccion(false)}
+                                                resumenExpandido={resumenExpandido}
+                                                onToggleResumen={() => setResumenExpandido(prev => !prev)}
+                                                onVolverADeteccionar={() => {
+                                                    setEditandoDeteccion(false)
+                                                    setResumenExpandido(true)
+                                                    obtenerDatosConAgente()
+                                                }}
+                                            />
+                                        )}
+
+                                        {!mostrarResumenTecnico && (
+                                        <>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                            <Field label="Marca" hint="Escribe para buscar en el catálogo o ingresa una nueva">
+                                                <ComboboxCatalogo
+                                                    name="marca"
+                                                    value={formData.marca}
+                                                    onChange={handleInputChange}
+                                                    options={marcas}
+                                                    placeholder="Escribe o selecciona una marca..."
+                                                />
+                                            </Field>
+
+                                            <Field
+                                                label="Modelo"
+                                                hint={formData.marca?.trim()
+                                                    ? 'Escribe para buscar en el catálogo o ingresa uno nuevo'
+                                                    : 'Selecciona o escribe una marca primero'}
+                                            >
+                                                <ComboboxCatalogo
+                                                    name="modelo"
+                                                    value={formData.modelo}
+                                                    onChange={handleInputChange}
+                                                    options={modelosFiltrados}
+                                                    placeholder={formData.marca?.trim()
+                                                        ? 'Escribe o selecciona un modelo...'
+                                                        : 'Primero selecciona o escribe una marca'}
+                                                    disabled={!formData.marca?.trim()}
+                                                />
+                                            </Field>
+
+                                            <Field
+                                                label={<InfoLabel info="Si se deja vacío, se auto-generará una serie (SIN-SERIE-...)">Número de Serie</InfoLabel>}
+                                                validationMessage={serieError || undefined}
+                                                validationState={serieError ? 'error' : undefined}
+                                            >
+                                                <Input name="serie" value={formData.serie || ''} onChange={handleInputChange} onBlur={handleSerieBlur} placeholder="SN-12345XYZ" style={{ width: '100%' }} />
+                                            </Field>
+                                        </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                                     {cfg.color && (
@@ -296,7 +412,7 @@ const DrawerBien = ({
                                     )}
                                     <Field label="Estado Operativo">
                                         <Select name="estado" value={formData.estado || ''} onChange={handleInputChange}>
-                                            {TIPOS_TONER.includes(formData.tipo_equipo) ? (
+                                            {TIPOS_CONSUMIBLES.includes(formData.tipo_equipo) ? (
                                                 <>
                                                     <option value="Disponible">🟢 Disponible</option>
                                                     {editMode && <option value="Asignado">🟠 Asignado</option>}
@@ -333,182 +449,23 @@ const DrawerBien = ({
                                     </MessageBar>
                                 )}
 
-                                {formData.tipo_equipo !== 'Monitor' && (
-                                    <div className="mt-1">
-                                        <button
-                                            type="button"
-                                            onClick={async () => {
-                                                setDiagnosticando(true)
-                                                await diagnosticar()
-                                                setDiagnosticando(false)
-                                            }}
-                                            disabled={diagnosticando}
-                                            className="text-xs text-gray-500 hover:text-blue-600 underline flex items-center gap-1 disabled:opacity-50"
-                                        >
-                                            {diagnosticando ? (
-                                                <Spinner size="tiny" />
-                                            ) : (
-                                                <ScanRegular style={{ fontSize: 12 }} />
-                                            )}
-                                            {diagnosticando ? 'Diagnosticando...' : 'Diagnosticar agentito'}
-                                        </button>
-                                        {diagnostico && !diagnostico.error && (
-                                            <div className="mt-1 p-2 rounded text-xs border border-green-200 bg-green-50 text-green-800">
-                                                <span className="font-semibold flex items-center gap-1"><CheckmarkCircleRegular style={{ fontSize: 12 }} /> Agentito OK</span>
-                                                <span className="ml-2 text-gray-500">| {diagnostico.usuario} @ {diagnostico.hostname}</span>
-                                            </div>
+                                        </>
                                         )}
-                                        {diagnostico?.error && (
-                                            <div className="mt-1 p-2 rounded text-xs border border-red-200 bg-red-50 text-red-700">
-                                                {diagnostico.mensaje}
-                                            </div>
-                                        )}
-                                    </div>
+                                    </>
+                                ) : !mostrarGrupoChips && (
+                                    <MessageBar intent="info">
+                                        <MessageBarBody>
+                                            Selecciona un tipo de bien para continuar.
+                                        </MessageBarBody>
+                                    </MessageBar>
                                 )}
                             </div>
-
-                            {formData.tipo_equipo === 'Monitor' && (
-                                <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col gap-3">
-                                    <div className="flex items-center gap-2">
-                                        <Button
-                                            appearance="secondary"
-                                            icon={detectandoMonitores ? <Spinner size="tiny" /> : <ScanRegular />}
-                                            onClick={handleDiagnosticarConLoading}
-                                            disabled={detectandoMonitores}
-                                            size="small"
-                                        >
-                                            {detectandoMonitores ? 'Detectando monitores...' : 'Detectar monitores conectados'}
-                                        </Button>
-                                        
-                                        {diagnostico && !diagnostico.error && (
-                                            <Badge appearance="tint" color="success" size="small">
-                                                Agentito activo
-                                            </Badge>
-                                        )}
-                                    </div>
-
-                                    {diagnostico?.error && (
-                                        <div className="p-3 bg-red-50 rounded-lg border border-red-200">
-                                            <div className="flex items-center gap-2 text-red-700">
-                                                <WarningRegular />
-                                                <span className="text-sm font-medium">Agentito no disponible</span>
-                                            </div>
-                                            <p className="text-xs text-red-600 mt-1">{diagnostico.mensaje}</p>
-                                        </div>
-                                    )}
-
-                                    {monitoresDetectados.length > 0 && (
-                                        <div>
-                                            <div className="flex items-center justify-between mb-2">
-                                                <Subtitle2 className="text-blue-600 flex items-center gap-1">
-                                                    <TvRegular />
-                                                    Monitores detectados ({monitoresDetectados.length})
-                                                </Subtitle2>
-                                                {monitoresDetectados.length > 1 && (
-                                                    <Caption1 className="text-amber-600 flex items-center gap-1">
-                                                        <LightbulbRegular style={{ fontSize: 12 }} />
-                                                        Selecciona cuál monitor registrar
-                                                    </Caption1>
-                                                )}
-                                            </div>
-                                            
-                                            <div className="space-y-2 max-h-64 overflow-y-auto">
-                                                {monitoresDetectados.map((monitor, idx) => {
-                                                    const isSelected = monitorSeleccionadoIndex === idx
-                                                    return (
-                                                        <div
-                                                            key={idx}
-                                                            onClick={() => seleccionarMonitor(idx)}
-                                                            className={`
-                                                                p-3 rounded-lg cursor-pointer transition-all duration-200
-                                                                border-2
-                                                                ${isSelected 
-                                                                    ? 'bg-blue-50 border-blue-500 shadow-md' 
-                                                                    : 'bg-white border-gray-200 hover:border-blue-300 hover:shadow-sm'
-                                                                }
-                                                            `}
-                                                        >
-                                                            <div className="flex items-start justify-between">
-                                                                <div className="flex-1">
-                                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                                        <span className="font-semibold text-gray-800">
-                                                                            🖥️ Monitor {idx + 1}
-                                                                        </span>
-                                                                        {isSelected && (
-                                                                            <Badge appearance="filled" color="brand" size="tiny">
-                                                                                <CheckmarkCircleRegular className="w-3 h-3 inline mr-1" />
-                                                                                Seleccionado
-                                                                            </Badge>
-                                                                        )}
-                                                                    </div>
-                                                                    
-                                                                    <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-                                                                        {monitor.marca && (
-                                                                            <>
-                                                                                <span className="text-gray-500">Marca:</span>
-                                                                                <span className="font-medium text-gray-800">{monitor.marca}</span>
-                                                                            </>
-                                                                        )}
-                                                                        {monitor.modelo && (
-                                                                            <>
-                                                                                <span className="text-gray-500">Modelo:</span>
-                                                                                <span className="font-medium text-gray-800">{monitor.modelo}</span>
-                                                                            </>
-                                                                        )}
-                                                                        {monitor.serie && (
-                                                                            <>
-                                                                                <span className="text-gray-500">N° Serie:</span>
-                                                                                <span className="font-mono text-xs text-gray-600">{monitor.serie}</span>
-                                                                            </>
-                                                                        )}
-                                                                        {monitor.tamano_pantalla && (
-                                                                            <>
-                                                                                <span className="text-gray-500">Tamaño:</span>
-                                                                                <span className="font-medium text-gray-800">{monitor.tamano_pantalla}</span>
-                                                                            </>
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                                
-                                                                {isSelected && (
-                                                                    <div className="ml-2">
-                                                                        <CheckmarkCircleRegular className="w-6 h-6 text-blue-600" />
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    )
-                                                })}
-                                            </div>
-                                            
-                                            {monitoresDetectados.length > 1 && monitorSeleccionadoIndex === null && (
-                                            <p className="text-xs text-amber-600 mt-2 text-center flex items-center justify-center gap-1">
-                                                <WarningRegular style={{ fontSize: 12 }} />
-                                                Haz clic en un monitor para cargar sus datos en el formulario
-                                            </p>
-                                            )}
-                                        </div>
-                                    )}
-
-                                    {monitoresDetectados.length === 0 && diagnostico && !diagnostico.error && (
-                                        <div className="p-3 bg-yellow-50 rounded-lg border border-yellow-200">
-                                            <p className="text-sm text-yellow-700 flex items-center gap-1">
-                                                <TvRegular />
-                                                No se detectaron monitores conectados
-                                            </p>
-                                            <p className="text-xs text-yellow-600 mt-1">
-                                                Verifica que los monitores estén encendidos y conectados correctamente.
-                                            </p>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
 
                             {cfg.grupos.includes('toner') && (
                                 <div className="bg-amber-50 p-5 rounded-xl border border-amber-200">
                                     <Subtitle2 className="text-amber-700 flex items-center gap-2 mb-3">
                                         <CartRegular />
-                                        Datos del {formData.tipo_equipo === 'Tóner' ? 'Tóner' : 'Contenedor'}
+                                        Datos del {formData.tipo_equipo === 'Contenedor de Tóner (Residuo)' ? 'Contenedor' : formData.tipo_equipo}
                                     </Subtitle2>
                                     <div className="grid grid-cols-2 gap-4">
                                         <Field label="Color del Tóner">
@@ -544,7 +501,7 @@ const DrawerBien = ({
                                 </div>
                             )}
 
-                            {cfg.grupos.includes('especificaciones') && (
+                            {!mostrarResumenTecnico && cfg.grupos.includes('especificaciones') && (
                                 <div className="bg-cyan-50 p-5 rounded-xl border border-cyan-200">
                                     <Subtitle2 className="text-cyan-700 flex items-center gap-2 mb-3">
                                         <LaptopRegular />
@@ -600,8 +557,28 @@ const DrawerBien = ({
                                     <Field label="Código Patrimonial">
                                         <Input name="codigo_patrimonial" value={formData.codigo_patrimonial || ''} onChange={handleInputChange} placeholder="742212340001" className="font-mono" />
                                     </Field>
-                                    <Field label="Código TI Interno">
-                                        <Input name="codigo_ti" value={formData.codigo_ti || ''} onChange={handleInputChange} placeholder="UGEL-TI-045" className="font-mono" />
+                                    <Field
+                                        label="Código TI Interno"
+                                        hint={esContextoEstacion
+                                            ? 'Estación destino precargada para este monitor.'
+                                            : 'Identifica la estación o equipo. Puedes elegir una estación existente o escribir una nueva.'}
+                                    >
+                                        <Input
+                                            name="codigo_ti"
+                                            value={formData.codigo_ti || ''}
+                                            onChange={handleInputChange}
+                                            placeholder="UGEL-TI-045"
+                                            className="font-mono"
+                                            list="codigo-ti-suggestions"
+                                            disabled={esContextoEstacion}
+                                        />
+                                        {!esContextoEstacion && (
+                                            <datalist id="codigo-ti-suggestions">
+                                                {codigosEstacion.map(codigo => (
+                                                    <option key={codigo} value={codigo} />
+                                                ))}
+                                            </datalist>
+                                        )}
                                     </Field>
                                 </div>
                             </div>
@@ -625,6 +602,14 @@ const DrawerBien = ({
                                 </div>
                             </div>
 
+                            <MessageBar intent="info">
+                                <MessageBarBody>
+                                    La <strong>asignación a un responsable</strong>, el <strong>área</strong> y la{' '}
+                                    <strong>ubicación física</strong> se gestionan en el módulo{' '}
+                                    <strong>Asignaciones</strong>. Aquí solo se registran los datos del bien.
+                                </MessageBarBody>
+                            </MessageBar>
+
                             <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col gap-3">
                                 <Subtitle2 className="text-blue-600 flex items-center gap-2">
                                     <span className="w-1.5 h-4 bg-blue-600 rounded-full"></span>
@@ -641,7 +626,7 @@ const DrawerBien = ({
 
                 <div className="sticky bottom-0 bg-white border-t border-gray-200 p-4 flex gap-2 justify-end">
                     <Button appearance="secondary" onClick={handleCloseRequest}>Cancelar</Button>
-                    <Button appearance="primary" onClick={() => setShowConfirmSave(true)}>
+                    <Button appearance="primary" onClick={() => setShowConfirmSave(true)} disabled={!formData.tipo_equipo}>
                         {editMode ? 'Actualizar' : 'Guardar'}
                     </Button>
                 </div>
@@ -669,8 +654,8 @@ const DrawerBien = ({
                                             {formData.tipo_equipo === 'Impresora' && <PrintRegular style={{ fontSize: 24 }} />}
                                             {formData.tipo_equipo === 'Monitor' && <TvRegular style={{ fontSize: 24 }} />}
                                             {formData.tipo_equipo === 'Cámara' && <CameraRegular style={{ fontSize: 24 }} />}
-                                            {TIPOS_TONER.includes(formData.tipo_equipo) && <CartRegular style={{ fontSize: 24 }} />}
-                                            {!['Laptop', 'Impresora', 'Monitor', 'Cámara', ...TIPOS_TONER].includes(formData.tipo_equipo) && <DesktopRegular style={{ fontSize: 24 }} />}
+                                            {TIPOS_CONSUMIBLES.includes(formData.tipo_equipo) && <CartRegular style={{ fontSize: 24 }} />}
+                                            {!['Laptop', 'Impresora', 'Monitor', 'Cámara', ...TIPOS_CONSUMIBLES].includes(formData.tipo_equipo) && <DesktopRegular style={{ fontSize: 24 }} />}
                                         </div>
                                         <div>
                                             <p className="font-bold text-gray-800">{formData.tipo_equipo || 'Nuevo Equipo'}</p>
@@ -700,6 +685,95 @@ const DrawerBien = ({
                             <Button appearance="primary" onClick={() => { setShowConfirmSave(false); handleSubmit() }}>
                                 {editMode ? 'Sí, actualizar' : 'Sí, guardar'}
                             </Button>
+                        </DialogActions>
+                    </DialogBody>
+                </DialogSurface>
+            </Dialog>
+            <Dialog open={Boolean(conflictoDuplicado)} onOpenChange={(_, d) => { if (!d.open) cerrarConflictoDuplicado?.() }}>
+                <DialogSurface style={{ maxWidth: '640px' }}>
+                    <DialogBody>
+                        <DialogTitle>Posible duplicado detectado</DialogTitle>
+                        <DialogContent>
+                            <div className="flex flex-col gap-3">
+                                {(conflictoDuplicado?.duros || []).length > 0 && (
+                                    <MessageBar intent="error" layout="multiline">
+                                        <MessageBarBody>
+                                            <strong>No se puede guardar:</strong> los datos coinciden con un bien existente.
+                                            Debes actualizar el registro existente o corregir los datos.
+                                        </MessageBarBody>
+                                    </MessageBar>
+                                )}
+                                {(conflictoDuplicado?.blandos || []).length > 0 && (
+                                    <MessageBar intent="warning" layout="multiline">
+                                        <MessageBarBody>
+                                            <strong>Posible duplicado:</strong> hay coincidencias que conviene revisar.
+                                            Puedes actualizar el registro existente, crear de todos modos o corregir los datos.
+                                        </MessageBarBody>
+                                    </MessageBar>
+                                )}
+
+                                {['duros', 'blandos'].map(grupo => (
+                                    (conflictoDuplicado?.[grupo] || []).map((conflicto, idx) => (
+                                        <Card key={`${grupo}-${conflicto.campo}-${conflicto.existente?.id || idx}`} className="!p-3 flex flex-col gap-1">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-sm font-semibold text-gray-800">{conflicto.etiqueta}</span>
+                                                <span className="text-xs font-mono text-gray-500 break-all">{conflicto.valor}</span>
+                                            </div>
+                                            <p className="text-xs text-gray-600">{conflicto.mensaje}</p>
+                                            <p className="text-xs text-gray-500">
+                                                Existente: <span className="font-medium text-gray-700">{resumenBienExistente(conflicto.existente)}</span>
+                                            </p>
+                                        </Card>
+                                    ))
+                                ))}
+
+                                {(conflictoDuplicado?.asociacion || []).length > 0 && (
+                                    <MessageBar intent="info" layout="multiline">
+                                        <MessageBarBody>
+                                            {(conflictoDuplicado.asociacion || []).map((item, idx) => (
+                                                <p key={`asoc-${idx}`}>{item.mensaje}</p>
+                                            ))}
+                                        </MessageBarBody>
+                                    </MessageBar>
+                                )}
+                            </div>
+                        </DialogContent>
+                        <DialogActions>
+                            <Button appearance="secondary" onClick={() => cerrarConflictoDuplicado?.()}>
+                                Corregir datos
+                            </Button>
+                            {conflictoDuplicado?.blandos?.length === 0 && conflictoDuplicado?.duros?.some(d => d.existente) && (
+                                <Button
+                                    appearance="primary"
+                                    onClick={() => actualizarExistente?.(conflictoDuplicado.duros.find(d => d.existente)?.existente)}
+                                >
+                                    Actualizar existente
+                                </Button>
+                            )}
+                            {conflictoDuplicado?.blandos?.length > 0 && (
+                                <>
+                                    {conflictoDuplicado?.duros?.length > 0 ? (
+                                        <Button
+                                            appearance="primary"
+                                            onClick={() => actualizarExistente?.(conflictoDuplicado.duros.find(d => d.existente)?.existente || conflictoDuplicado.blandos.find(b => b.existente)?.existente)}
+                                        >
+                                            Actualizar existente
+                                        </Button>
+                                    ) : (
+                                        <>
+                                            <Button
+                                                appearance="secondary"
+                                                onClick={() => actualizarExistente?.(conflictoDuplicado.blandos.find(b => b.existente)?.existente)}
+                                            >
+                                                Actualizar existente
+                                            </Button>
+                                            <Button appearance="primary" onClick={() => continuarConDuplicado?.()}>
+                                                Crear de todos modos
+                                            </Button>
+                                        </>
+                                    )}
+                                </>
+                            )}
                         </DialogActions>
                     </DialogBody>
                 </DialogSurface>

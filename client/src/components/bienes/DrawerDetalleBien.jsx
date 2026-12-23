@@ -30,7 +30,6 @@ const tipoIcono = (tipo) => {
         Monitor: <TvRegular className="text-green-500" />,
         Cámara: <CameraRegular className="text-teal-500" />,
         Escáner: <DocumentRegular className="text-blue-500" />,
-        Plotter: <PrintRegular className="text-purple-500" />,
         Multifuncional: <PrintRegular className="text-purple-500" />
     }
     return map[tipo] || <DocumentRegular className="text-gray-500" />
