@@ -77,17 +77,16 @@ const Bienes = () => {
         situacionImpresoras,
         currentPage, setCurrentPage, totalPages, PAGE_SIZE,
         cargarBienes,
-        cargarCompras, cargarComprasEquipos, cargarBienesSinOC,
+        cargarCompras, cargarEquiposOC,
         handleAddMoreToCompra, handleCompraClick, handleBatchUpdate,
         handleRegistrarCompra,
-        comprasEquipos,
         openDetalleEquipoDrawer, setOpenDetalleEquipoDrawer,
         openCompraEquipoDrawer, setOpenCompraEquipoDrawer,
         selectedCompraEquipo,
         selectedCompraEquipos,
         prefillCompraEquipoId, setPrefillCompraEquipoId,
         openImportarExcelDrawer, setOpenImportarExcelDrawer,
-        bienesSinOC,
+        bienesSinOC, equiposPorOC, resumenSinOC, debouncedSearch,
         handleCompraEquipoClick, handleAddMoreToCompraEquipo, handleBatchUpdateEquipo,
         handleRegistrarCompraEquipo,
         handleImportarExcelBienes,
@@ -96,10 +95,11 @@ const Bienes = () => {
         handleEliminarOC, confirmEliminarOC,
         deleteOCTarget, setDeleteOCTarget,
         ocBloqueoInfo, setOcBloqueoInfo,
-        agenteEstado, obtenerDatosConAgente,
+        agenteEstado, agenteDisponible, obtenerDatosConAgente, limpiarDeteccion,
         deteccion,
         monitoresDetectados, monitorSeleccionadoIndex, seleccionarMonitor,
         conflictoDuplicado, cerrarConflictoDuplicado, continuarConDuplicado, actualizarExistente,
+        conflictosInline, modoOrigen,
         deteccionPendiente, aplicarDeteccionPendiente,
         resetForm,
         exportando, exportarAExcel,
@@ -390,8 +390,7 @@ const Bienes = () => {
                         if (activeTab === 'consumibles') {
                             cargarCompras(searchTerm)
                         } else if (activeTab === 'equipos') {
-                            cargarComprasEquipos(searchTerm)
-                            cargarBienesSinOC()
+                            cargarEquiposOC()
                         } else {
                             cargarBienes(activeTab)
                         }
@@ -546,13 +545,16 @@ const Bienes = () => {
                 </>
             ) : activeTab === 'equipos' ? (
                 <EquiposPorOC
-                    compras={comprasEquipos}
-                    bienesSinOC={bienesSinOC}
+                    grupos={equiposPorOC}
+                    sinOC={bienesSinOC}
+                    resumenSinOC={resumenSinOC}
+                    searchTerm={debouncedSearch}
                     onCompraClick={handleCompraEquipoClick}
                     onAgregarMas={handleAddMoreToCompraEquipo}
                     onEliminarOC={(compra) => handleEliminarOC(compra, 'equipos')}
                     onBienSinODetail={handleEquipoDetailClick}
                     onBienSinOClick={handleEdit}
+                    onRegistrarCompraEquipo={() => setOpenCompraEquipoDrawer(true)}
                 />
             ) : activeTab === 'estaciones' ? (
                 <WorkstationGridView
@@ -617,15 +619,19 @@ const Bienes = () => {
                 modelosFiltrados={modelosFiltrados}
                 codigosEstacion={codigosEstacion}
                 agenteEstado={agenteEstado}
+                agenteDisponible={agenteDisponible}
                 obtenerDatosConAgente={obtenerDatosConAgente}
+                limpiarDeteccion={limpiarDeteccion}
                 deteccion={deteccion}
                 monitoresDetectados={monitoresDetectados}
                 monitorSeleccionadoIndex={monitorSeleccionadoIndex}
                 seleccionarMonitor={seleccionarMonitor}
+                conflictosInline={conflictosInline}
                 conflictoDuplicado={conflictoDuplicado}
                 cerrarConflictoDuplicado={cerrarConflictoDuplicado}
                 continuarConDuplicado={continuarConDuplicado}
                 actualizarExistente={actualizarExistente}
+                modoOrigen={modoOrigen}
                 deteccionPendiente={deteccionPendiente}
                 aplicarDeteccionPendiente={aplicarDeteccionPendiente}
                 ambientes={ambientes}

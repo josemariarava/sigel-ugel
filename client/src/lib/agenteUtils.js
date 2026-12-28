@@ -13,9 +13,45 @@ export const limpiarTexto = (value, max = 100) => String(value ?? '')
 const SERIE_PLACEHOLDER = /^(system serial number|default string|to be filled by o\.?e\.?m\.?|none|null|unknown|n\/?a|not specified|not applicable|serial number|0+|123456789)$/i
 
 export const limpiarSerie = (value) => {
-    const serie = limpiarTexto(value, 100)
+    const serie = limpiarTexto(value, 50)
     if (!serie || SERIE_PLACEHOLDER.test(serie)) return ''
     return serie
+}
+
+export const CAMPOS_DETECCION = [
+    'marca',
+    'modelo',
+    'serie',
+    'procesador',
+    'ram',
+    'almacenamiento',
+    'tipo_almacenamiento',
+    'sistema_operativo',
+    'direccion_mac',
+    'tamano_pantalla'
+]
+
+export const estadoCampoDeteccion = (nombre, formData, deteccion) => {
+    if (!deteccion || !CAMPOS_DETECCION.includes(nombre)) return null
+    const actual = String(formData?.[nombre] ?? '').trim()
+    const detectado = String(deteccion?.datos?.[nombre] ?? '').trim()
+    if (!detectado) return null
+    return actual === detectado ? 'agente' : 'editado'
+}
+
+export const camposDetectadosEquipo = (datos = {}) => CAMPOS_DETECCION
+    .filter(campo => campo !== 'tamano_pantalla')
+    .filter(campo => String(datos?.[campo] ?? '').trim() !== '')
+
+export const camposDetectadosMonitor = (datos = {}) => [
+    'marca', 'modelo', 'serie', 'tamano_pantalla'
+].filter(campo => String(datos?.[campo] ?? '').trim() !== '')
+
+export const resumenEquipoDetectado = (datos = {}, origen = 'equipo') => {
+    const nombre = [datos?.marca, datos?.modelo].filter(Boolean).join(' ').trim()
+    if (nombre) return nombre
+    if (datos?.serie) return String(datos.serie).trim()
+    return origen === 'monitor' ? 'Monitor detectado' : 'Equipo detectado'
 }
 
 export const normalizarMac = (value) => String(value ?? '')

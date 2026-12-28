@@ -1,13 +1,11 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useId } from 'react'
 import {
     Button,
     Input,
     Textarea,
     Select,
-    Card,
     Field,
     InfoLabel,
-    Subtitle2,
     Divider,
     Drawer,
     DrawerBody,
@@ -26,25 +24,54 @@ import {
 } from '@fluentui/react-components'
 import { TIPOS_CONSUMIBLES } from '../../lib/utils'
 import { getConfigTipo } from '../../lib/bienesConfig'
-import { esTipoAsistido, resumenBienExistente } from '../../lib/agenteUtils'
-import { getDestinoLabel, getRegistroLabel, getTipoLabel } from '../../lib/bienesTipos'
+import { esTipoComputo, estadoCampoDeteccion, resumenBienExistente } from '../../lib/agenteUtils'
+import { getRegistroLabel, getTipoLabel } from '../../lib/bienesTipos'
 import ComboboxTipoBien from './ComboboxTipoBien'
 import ComboboxCatalogo from './ComboboxCatalogo'
 import AgenteDeteccion from './AgenteDeteccion'
 import {
     DismissRegular,
     ChevronDownRegular,
-    LaptopRegular,
-    PrintRegular,
-    CartRegular,
-    DesktopRegular,
-    TvRegular,
-    CameraRegular,
     EditRegular,
     DocumentAddRegular,
     DocumentBulletListRegular,
-    ClipboardRegular
+    ClipboardRegular,
+    WarningRegular
 } from '@fluentui/react-icons'
+
+const CAMBIO_TIPO_CAMPOS = [
+    'marca', 'modelo', 'serie', 'color',
+    'procesador', 'ram', 'almacenamiento', 'tipo_almacenamiento',
+    'sistema_operativo', 'direccion_mac', 'tamano_pantalla',
+    'color_toner', 'rendimiento', 'lote', 'fecha_vencimiento', 'proveedor', 'ubicacion_almacen'
+]
+
+const CampoLabel = ({ nombre, formData, deteccion, children }) => {
+    const estado = estadoCampoDeteccion(nombre, formData, deteccion)
+    return (
+        <span className="inline-flex items-center gap-1.5">
+            <span>{children}</span>
+            {estado && (
+                <span className={`text-[10px] font-medium ${estado === 'agente' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    {estado === 'agente' ? 'Agente' : 'Editado'}
+                </span>
+            )}
+        </span>
+    )
+}
+
+const SeccionTitulo = ({ children }) => (
+    <h3 className="text-sm font-semibold text-gray-800">{children}</h3>
+)
+
+const resumenMarcaModelo = (marca, modelo) => {
+    const marcaTexto = String(marca || '').trim().replace(/\s+/g, ' ')
+    const modeloTexto = String(modelo || '').trim().replace(/\s+/g, ' ')
+    if (!marcaTexto) return modeloTexto
+    if (!modeloTexto) return marcaTexto
+    if (modeloTexto.toLowerCase().includes(marcaTexto.toLowerCase())) return modeloTexto
+    return `${marcaTexto} ${modeloTexto}`
+}
 
 const DrawerBien = ({
     open,
@@ -58,11 +85,14 @@ const DrawerBien = ({
     modelosFiltrados,
     codigosEstacion = [],
     agenteEstado,
+    agenteDisponible,
     obtenerDatosConAgente,
+    limpiarDeteccion,
     deteccion,
     monitoresDetectados,
     monitorSeleccionadoIndex,
     seleccionarMonitor,
+    conflictosInline,
     conflictoDuplicado,
     cerrarConflictoDuplicado,
     continuarConDuplicado,
@@ -72,23 +102,27 @@ const DrawerBien = ({
     ambientes,
     resetForm,
     handleSerieBlur,
-    serieError
+    serieError,
+    modoOrigen = 'manual'
 }) => {
+    const descripcionSalidaId = useId()
     const [formDirty, setFormDirty] = useState(false)
     const [confirmClose, setConfirmClose] = useState(false)
     const [showConfirmSave, setShowConfirmSave] = useState(false)
     const [activeFormTab, setActiveFormTab] = useState('datos')
     const [cambiandoTipo, setCambiandoTipo] = useState(false)
-    const [modoManualAgente, setModoManualAgente] = useState(false)
-    const [editandoDeteccion, setEditandoDeteccion] = useState(false)
-    const [resumenExpandido, setResumenExpandido] = useState(true)
-    const initialFormRef = useRef(null)
+    const [tipoPendiente, setTipoPendiente] = useState(null)
+    const [tipoError, setTipoError] = useState('')
+    const [focoAdmin, setFocoAdmin] = useState(null)
     const [showEstadoWarning, setShowEstadoWarning] = useState(false)
+    const initialFormRef = useRef(null)
     const prevCondicion = useRef(formData.condicion)
+    const adminRefs = useRef({})
+    const serieWrapRef = useRef(null)
+
     const cfg = getConfigTipo(formData.tipo_equipo)
     const esContextoEstacion = !editMode && contextoRegistro?.modo === 'estacion'
     const codigoEstacion = contextoRegistro?.codigoTi || ''
-    const mostrarResumenTecnico = !editMode && Boolean(deteccion) && !editandoDeteccion
 
     const modoContexto = editMode ? 'tipo' : (contextoRegistro?.modo || 'generico')
     const subtiposContexto = contextoRegistro?.subtipos || []
@@ -98,12 +132,29 @@ const DrawerBien = ({
     const mostrarComboTipo = cambiandoTipo || modoContexto === 'generico'
     const mostrarGrupoChips = modoContexto === 'grupo' && !cambiandoTipo &&
         (!formData.tipo_equipo || tipoPerteneceAlGrupo)
-    const mostrarCompacto = !mostrarComboTipo && !mostrarGrupoChips && Boolean(formData.tipo_equipo)
     const registroLabel = getRegistroLabel(formData.tipo_equipo, contextoRegistro?.grupoLabel)
     const etiquetaTipo = editMode && formData.tipo_equipo
         ? `Tipo: ${getTipoLabel(formData.tipo_equipo)}`
         : registroLabel
-    const destinoLabel = getDestinoLabel(formData.tipo_equipo)
+    const tipoLabelActual = formData.tipo_equipo ? getTipoLabel(formData.tipo_equipo) : ''
+    const subtituloCabecera = editMode
+        ? `Edita los datos del bien patrimonial${tipoLabelActual ? ` · ${tipoLabelActual}` : ''}`
+        : `${registroLabel}${esContextoEstacion ? ` · Estación: ${codigoEstacion}` : ''}`
+
+    const faltantesAdmin = []
+    if (!String(formData.codigo_patrimonial || '').trim()) faltantesAdmin.push('codigo_patrimonial')
+    if (!String(formData.anio_compra ?? '').trim()) faltantesAdmin.push('anio_compra')
+
+    const serieLocalInvalida = /^SIN-SERIE-/i.test(String(formData.serie || '').trim())
+    const serieMensaje = serieLocalInvalida
+        ? 'Este patrón está reservado para auto-generación. Deje el campo vacío.'
+        : (serieError || '')
+
+    const conflictosDuros = conflictosInline?.duros || []
+    const conflictosBlandos = conflictosInline?.blandos || []
+    const conflictosAsociacion = conflictosInline?.asociacion || []
+    const conflictosAccion = [...conflictosDuros, ...conflictosBlandos]
+    const hayConflictosInline = conflictosAccion.length > 0 || conflictosAsociacion.length > 0
 
     useEffect(() => {
         if (open) {
@@ -111,9 +162,9 @@ const DrawerBien = ({
             setFormDirty(false)
             setActiveFormTab('datos')
             setCambiandoTipo(false)
-            setModoManualAgente(false)
-            setEditandoDeteccion(false)
-            setResumenExpandido(true)
+            setTipoPendiente(null)
+            setTipoError('')
+            setFocoAdmin(null)
         }
     }, [open, editMode])
 
@@ -121,7 +172,7 @@ const DrawerBien = ({
         if (open && initialFormRef.current !== null) {
             setFormDirty(JSON.stringify(formData) !== initialFormRef.current)
         }
-    }, [formData])
+    }, [formData, open])
 
     useEffect(() => {
         const mejoro = (
@@ -131,6 +182,18 @@ const DrawerBien = ({
         setShowEstadoWarning(mejoro)
         prevCondicion.current = formData.condicion
     }, [formData.condicion, formData.estado])
+
+    useEffect(() => {
+        if (!open || activeFormTab !== 'administrativo' || !focoAdmin) return
+        const raf = requestAnimationFrame(() => {
+            const contenedor = adminRefs.current[focoAdmin]
+            const control = contenedor?.querySelector('input, textarea, select')
+            control?.focus()
+            contenedor?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+            setFocoAdmin(null)
+        })
+        return () => cancelAnimationFrame(raf)
+    }, [open, activeFormTab, focoAdmin])
 
     const handleConfirmClose = () => {
         setConfirmClose(false)
@@ -144,6 +207,10 @@ const DrawerBien = ({
         setConfirmClose(false)
     }
 
+    const handleConfirmDialogOpenChange = (_, data) => {
+        if (!data.open) handleCancelClose()
+    }
+
     const handleCloseRequest = () => {
         if (formDirty) {
             setConfirmClose(true)
@@ -153,54 +220,147 @@ const DrawerBien = ({
         }
     }
 
+    const hayDatosTecnicos = () => CAMBIO_TIPO_CAMPOS.some(campo => String(formData[campo] ?? '').trim() !== '')
+
+    const handleTipoCloseWithoutValue = (event) => {
+        const esCancelarOVolver = (el) => {
+            if (!(el instanceof Element)) return false
+            const control = el.closest('button, [role="button"], a')
+            if (!control || control.closest('.fui-Combobox')) return false
+            const etiqueta = [
+                control.innerText,
+                control.getAttribute('aria-label'),
+                control.getAttribute('title')
+            ].filter(Boolean).join(' ')
+            return /cancelar|volver|cerrar|close|regresar/i.test(etiqueta)
+        }
+        if (esCancelarOVolver(event?.relatedTarget)) return
+        if (esCancelarOVolver(event?.target)) return
+        setTipoError('Selecciona un tipo de bien de la lista.')
+    }
+
+    const solicitarCambioTipo = (nuevoTipo) => {
+        setTipoError('')
+        if (!nuevoTipo || nuevoTipo === formData.tipo_equipo) {
+            setCambiandoTipo(false)
+            return
+        }
+        const requiereConfirmacion = Boolean(deteccion) || hayDatosTecnicos()
+        if (!requiereConfirmacion) {
+            handleInputChange({ target: { name: 'tipo_equipo', value: nuevoTipo } })
+            setCambiandoTipo(false)
+            return
+        }
+        setTipoPendiente(nuevoTipo)
+    }
+
+    const confirmarCambioTipo = () => {
+        if (!tipoPendiente) return
+        setTipoError('')
+        handleInputChange({ target: { name: 'tipo_equipo', value: tipoPendiente } })
+        setTipoPendiente(null)
+        setCambiandoTipo(false)
+    }
+
+    const cancelarCambioTipo = () => {
+        setTipoPendiente(null)
+        setCambiandoTipo(false)
+        setTipoError('')
+    }
+
+    const deteccionCompatibleConTipo = Boolean(deteccion) && (
+        (deteccion.origen === 'equipo' && esTipoComputo(tipoPendiente)) ||
+        (deteccion.origen === 'monitor' && tipoPendiente === 'Monitor')
+    )
+    const cfgTipoPendiente = tipoPendiente ? getConfigTipo(tipoPendiente) : null
+    const preservadosTexto = [
+        'marca',
+        'modelo',
+        'número de serie',
+        ...(cfgTipoPendiente?.color ? ['color'] : []),
+        ...(cfgTipoPendiente?.condicion ? ['condición física'] : []),
+        'estado'
+    ].join(', ')
+
+    const continuarAAdministrativo = () => {
+        if (!formData.tipo_equipo) {
+            setTipoError('Selecciona un tipo de bien de la lista.')
+            return
+        }
+        if (serieLocalInvalida) {
+            serieWrapRef.current?.querySelector('input')?.focus()
+            return
+        }
+        setActiveFormTab('administrativo')
+        const faltante = !String(formData.codigo_patrimonial || '').trim()
+            ? 'codigo_patrimonial'
+            : (!String(formData.anio_compra ?? '').trim() ? 'anio_compra' : null)
+        if (faltante) setFocoAdmin(faltante)
+    }
+
+    const tipoResumen = getTipoLabel(formData.tipo_equipo) || 'Nuevo bien'
+    const marcaModeloResumen = resumenMarcaModelo(formData.marca, formData.modelo)
+    const lineaResumen = marcaModeloResumen ? `${tipoResumen} · ${marcaModeloResumen}` : tipoResumen
+    const serieResumen = String(formData.serie || '').trim() || 'sin especificar'
+
     return (
         <Drawer
-            position="end"
             open={open}
-            onOpenChange={(_, data) => {
-                if (!data.open) {
-                    if (formDirty) {
-                        setConfirmClose(true)
-                    } else {
-                        onClose()
-                        resetForm()
-                    }
-                }
-            }}
+            onClose={handleCloseRequest}
+            position="end"
             style={{ width: '100%', maxWidth: '1100px' }}
         >
-            <DrawerHeader className="border-b border-gray-100 pb-2 bg-gradient-to-r from-blue-50 to-white">
+            <DrawerHeader className="border-b border-gray-100 pb-2">
                 <DrawerHeaderTitle
                     action={
-                        <Button
-                            appearance="subtle"
-                            aria-label="Close"
-                            icon={<DismissRegular />}
-                            onClick={handleCloseRequest}
-                        />
+                        <div className="flex items-center gap-1">
+                            {formData.tipo_equipo && !esContextoEstacion && !mostrarComboTipo && (
+                                <Button
+                                    appearance="subtle"
+                                    size="small"
+                                    onClick={() => {
+                                        setTipoError('')
+                                        setCambiandoTipo(true)
+                                    }}
+                                >
+                                    Cambiar tipo
+                                </Button>
+                            )}
+                            <Button
+                                appearance="subtle"
+                                aria-label="Close"
+                                icon={<DismissRegular />}
+                                onClick={handleCloseRequest}
+                            />
+                        </div>
                     }
                 >
                     <div>
                         <span className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                            {editMode ? <><EditRegular /> Editar Registro Patrimonial</> : <><DocumentAddRegular /> Añadir Nuevo Bien al Sistema</>}
-                        </span>
-                        <p className="text-xs text-gray-500 mt-0.5">
                             {editMode
-                                ? 'Edita los datos del bien patrimonial'
-                                : registroLabel}
-                            {!editMode && destinoLabel && (
-                                <span className="text-gray-400"> · Destino: {destinoLabel}</span>
-                            )}
-                        </p>
+                                ? <><EditRegular /> Editar Registro Patrimonial</>
+                                : <><DocumentAddRegular /> Añadir Nuevo Bien al Sistema</>}
+                        </span>
+                        <p className="text-xs text-gray-500 mt-0.5">{subtituloCabecera}</p>
                     </div>
                 </DrawerHeaderTitle>
             </DrawerHeader>
 
             <DrawerBody className="p-0 flex flex-col">
-                <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-5">
+                <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-4">
                     <TabList selectedValue={activeFormTab} onTabSelect={(_, d) => setActiveFormTab(d.value)}>
                         <Tab value="datos" icon={<ClipboardRegular />}>Datos del Equipo</Tab>
-                        <Tab value="administrativo" icon={<DocumentBulletListRegular />}>Administrativo</Tab>
+                        <Tab value="administrativo" icon={<DocumentBulletListRegular />}>
+                            <span className="inline-flex items-center gap-1.5">
+                                Administrativo
+                                {faltantesAdmin.length > 0 && (
+                                    <span
+                                        className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                                        title="Faltan datos administrativos"
+                                    />
+                                )}
+                            </span>
+                        </Tab>
                     </TabList>
 
                     {deteccionPendiente && (
@@ -222,44 +382,84 @@ const DrawerBien = ({
                         </MessageBar>
                     )}
 
+                    {!editMode && formData.tipo_equipo && hayConflictosInline && (
+                        <div className="rounded-lg border border-amber-200/80 bg-amber-50/40 px-3 py-2 flex flex-col gap-1.5">
+                            {conflictosAccion.map((conflicto, idx) => (
+                                <div
+                                    key={`${conflicto.campo}-${conflicto.existente?.id || idx}`}
+                                    className="flex flex-wrap items-center justify-between gap-2"
+                                >
+                                    <span className="text-xs text-gray-700 min-w-0">
+                                        <strong>{conflicto.etiqueta}:</strong> {conflicto.mensaje}{' '}
+                                        <span className="text-gray-500">
+                                            Existente: {resumenBienExistente(conflicto.existente)}
+                                        </span>
+                                    </span>
+                                    {conflicto.existente && (
+                                        <Button
+                                            appearance="subtle"
+                                            size="small"
+                                            onClick={() => actualizarExistente?.(conflicto.existente)}
+                                        >
+                                            Vincular/actualizar existente
+                                        </Button>
+                                    )}
+                                </div>
+                            ))}
+                            {conflictosAsociacion.map((item, idx) => (
+                                <span key={`asoc-${idx}`} className="text-xs text-gray-600">
+                                    {item.mensaje}
+                                </span>
+                            ))}
+                        </div>
+                    )}
+
                     {activeFormTab === 'datos' && (
-                        <div className="flex flex-col gap-4">
-                            <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col gap-4">
-                                {mostrarComboTipo ? (
-                                    <div className="flex flex-col sm:flex-row sm:items-end gap-2">
-                                        <div className="flex-1 min-w-0">
-                                            <Field
-                                                label="Tipo de Bien"
-                                                required
-                                                hint="Escribe para buscar entre los tipos agrupados"
+                        <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col gap-4">
+                            {mostrarComboTipo && (
+                                <div className="flex flex-col gap-2">
+                                    {cambiandoTipo && modoContexto !== 'generico' && (
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-sm font-medium text-gray-800">Cambiar tipo de bien</span>
+                                            <Button
+                                                appearance="subtle"
+                                                size="small"
+                                                onClick={cancelarCambioTipo}
                                             >
-                                                <ComboboxTipoBien
-                                                    value={formData.tipo_equipo}
-                                                    onChange={(tipo) => {
-                                                        handleInputChange({ target: { name: 'tipo_equipo', value: tipo } })
-                                                        setCambiandoTipo(false)
-                                                    }}
-                                                />
-                                            </Field>
-                                        </div>
-                                        {cambiandoTipo && modoContexto !== 'generico' && (
-                                            <Button appearance="secondary" onClick={() => setCambiandoTipo(false)}>
                                                 Cancelar
                                             </Button>
-                                        )}
-                                    </div>
-                                ) : mostrarGrupoChips ? (
-                                    <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 flex flex-col gap-2">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className="text-sm font-medium text-gray-800">{etiquetaTipo}</span>
-                                            <Button appearance="subtle" size="small" onClick={() => setCambiandoTipo(true)}>
-                                                Cambiar tipo
-                                            </Button>
                                         </div>
+                                    )}
+                                    <Field
+                                        label="Tipo de Bien *"
+                                        hint="Escribe para buscar entre los tipos agrupados"
+                                        validationState={tipoError ? 'error' : 'none'}
+                                        validationMessage={tipoError || undefined}
+                                    >
+                                        <ComboboxTipoBien
+                                            value={formData.tipo_equipo}
+                                            onChange={(tipo) => {
+                                                setTipoError('')
+                                                solicitarCambioTipo(tipo)
+                                                if (modoContexto === 'generico') setCambiandoTipo(false)
+                                            }}
+                                            onCloseWithoutValue={handleTipoCloseWithoutValue}
+                                            onInteraction={() => {
+                                                if (tipoError) setTipoError('')
+                                            }}
+                                        />
+                                    </Field>
+                                </div>
+                            )}
+
+                            {mostrarGrupoChips && (
+                                <div className="flex flex-col gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-sm font-medium text-gray-800">{etiquetaTipo}</span>
                                         <div
                                             className="flex flex-wrap gap-1.5"
                                             role="group"
-                                            aria-label="Seleccionar subtipo"
+                                            aria-label="Seleccionar tipo"
                                         >
                                             {subtiposContexto.map(st => {
                                                 const activo = formData.tipo_equipo === st.value
@@ -268,7 +468,7 @@ const DrawerBien = ({
                                                         key={st.value}
                                                         type="button"
                                                         aria-pressed={activo}
-                                                        onClick={() => handleInputChange({ target: { name: 'tipo_equipo', value: st.value } })}
+                                                        onClick={() => solicitarCambioTipo(st.value)}
                                                         className={`px-2.5 py-1 rounded-full text-xs transition-colors ${
                                                             activo
                                                                 ? 'bg-gray-100 text-gray-800 border border-gray-300 font-medium'
@@ -280,64 +480,43 @@ const DrawerBien = ({
                                                 )
                                             })}
                                         </div>
-                                        {!formData.tipo_equipo && (
-                                            <p className="text-xs text-amber-700">
-                                                Selecciona un subtipo para continuar con el registro.
-                                            </p>
-                                        )}
                                     </div>
-                                ) : mostrarCompacto ? (
-                                    <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 flex items-center justify-between gap-2">
-                                        <div className="min-w-0">
-                                            <p className="text-sm font-medium text-gray-800 truncate">{etiquetaTipo}</p>
-                                            {!editMode && esContextoEstacion ? (
-                                                <p className="text-xs text-blue-700 font-medium">
-                                                    Estación destino: <span className="font-mono">{codigoEstacion}</span>
-                                                </p>
-                                            ) : !editMode && destinoLabel && (
-                                                <p className="text-xs text-gray-500">Destino: {destinoLabel}</p>
-                                            )}
-                                        </div>
-                                        {!esContextoEstacion && (
-                                            <Button appearance="subtle" size="small" onClick={() => setCambiandoTipo(true)}>
-                                                Cambiar tipo
-                                            </Button>
-                                        )}
-                                    </div>
-                                ) : null}
+                                    {!formData.tipo_equipo && (
+                                        <p className="text-xs text-gray-500">
+                                            Selecciona un subtipo para continuar con el registro.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
 
-                                {formData.tipo_equipo ? (
-                                    <>
-                                        {!editMode && esTipoAsistido(formData.tipo_equipo) && (
-                                            <AgenteDeteccion
-                                                tipo={formData.tipo_equipo}
-                                                formData={formData}
-                                                agenteEstado={agenteEstado}
-                                                deteccion={deteccion}
-                                                monitoresDetectados={monitoresDetectados}
-                                                monitorSeleccionadoIndex={monitorSeleccionadoIndex}
-                                                seleccionarMonitor={seleccionarMonitor}
-                                                obtenerDatosConAgente={obtenerDatosConAgente}
-                                                modoManual={modoManualAgente}
-                                                onRegistroManual={() => setModoManualAgente(true)}
-                                                onUsarAgente={() => setModoManualAgente(false)}
-                                                editandoManual={editandoDeteccion}
-                                                onEditarManual={() => setEditandoDeteccion(true)}
-                                                onVerResumen={() => setEditandoDeteccion(false)}
-                                                resumenExpandido={resumenExpandido}
-                                                onToggleResumen={() => setResumenExpandido(prev => !prev)}
-                                                onVolverADeteccionar={() => {
-                                                    setEditandoDeteccion(false)
-                                                    setResumenExpandido(true)
-                                                    obtenerDatosConAgente()
-                                                }}
-                                            />
-                                        )}
+                            {!formData.tipo_equipo && !mostrarGrupoChips && (
+                                <p className="text-xs text-gray-500">Selecciona un tipo de bien para continuar.</p>
+                            )}
 
-                                        {!mostrarResumenTecnico && (
-                                        <>
+                            {formData.tipo_equipo && (
+                                <>
+                                    {!editMode && (
+                                        <AgenteDeteccion
+                                            tipo={formData.tipo_equipo}
+                                            agenteEstado={agenteEstado}
+                                            agenteDisponible={agenteDisponible}
+                                            deteccion={deteccion}
+                                            monitoresDetectados={monitoresDetectados}
+                                            monitorSeleccionadoIndex={monitorSeleccionadoIndex}
+                                            seleccionarMonitor={seleccionarMonitor}
+                                            obtenerDatosConAgente={obtenerDatosConAgente}
+                                            limpiarDeteccion={limpiarDeteccion}
+                                        />
+                                    )}
+
+                                    <div className="flex flex-col gap-3">
+                                        <SeccionTitulo>Identificación</SeccionTitulo>
+                                        <Divider />
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                                            <Field label="Marca" hint="Escribe para buscar en el catálogo o ingresa una nueva">
+                                            <Field
+                                                label={<CampoLabel nombre="marca" formData={formData} deteccion={deteccion}>Marca</CampoLabel>}
+                                                hint="Escribe para buscar en el catálogo o ingresa una nueva"
+                                            >
                                                 <ComboboxCatalogo
                                                     name="marca"
                                                     value={formData.marca}
@@ -348,10 +527,10 @@ const DrawerBien = ({
                                             </Field>
 
                                             <Field
-                                                label="Modelo"
+                                                label={<CampoLabel nombre="modelo" formData={formData} deteccion={deteccion}>Modelo</CampoLabel>}
                                                 hint={formData.marca?.trim()
                                                     ? 'Escribe para buscar en el catálogo o ingresa uno nuevo'
-                                                    : 'Selecciona o escribe una marca primero'}
+                                                    : 'Escribe una marca para habilitar este campo'}
                                             >
                                                 <ComboboxCatalogo
                                                     name="modelo"
@@ -360,203 +539,249 @@ const DrawerBien = ({
                                                     options={modelosFiltrados}
                                                     placeholder={formData.marca?.trim()
                                                         ? 'Escribe o selecciona un modelo...'
-                                                        : 'Primero selecciona o escribe una marca'}
+                                                        : 'Escribe una marca primero'}
                                                     disabled={!formData.marca?.trim()}
                                                 />
                                             </Field>
 
-                                            <Field
-                                                label={<InfoLabel info="Si se deja vacío, se auto-generará una serie (SIN-SERIE-...)">Número de Serie</InfoLabel>}
-                                                validationMessage={serieError || undefined}
-                                                validationState={serieError ? 'error' : undefined}
-                                            >
-                                                <Input name="serie" value={formData.serie || ''} onChange={handleInputChange} onBlur={handleSerieBlur} placeholder="SN-12345XYZ" style={{ width: '100%' }} />
+                                            <div ref={serieWrapRef}>
+                                                <Field
+                                                    label={
+                                                        <CampoLabel nombre="serie" formData={formData} deteccion={deteccion}>
+                                                            <InfoLabel info="Si se deja vacío, se auto-generará una serie (SIN-SERIE-...)">
+                                                                Número de Serie
+                                                            </InfoLabel>
+                                                        </CampoLabel>
+                                                    }
+                                                    validationMessage={serieMensaje || undefined}
+                                                    validationState={serieMensaje ? 'error' : undefined}
+                                                >
+                                                    <Input
+                                                        name="serie"
+                                                        value={formData.serie || ''}
+                                                        onChange={handleInputChange}
+                                                        onBlur={handleSerieBlur}
+                                                        placeholder="SN-12345XYZ"
+                                                        maxLength={50}
+                                                        style={{ width: '100%' }}
+                                                    />
+                                                </Field>
+                                            </div>
+
+                                            {cfg.color && (
+                                                <Field label="Color" hint="Escribe para buscar o ingresa un nuevo color">
+                                                    <Input
+                                                        name="color"
+                                                        value={formData.color || ''}
+                                                        onChange={handleInputChange}
+                                                        placeholder="Escribe o selecciona un color..."
+                                                        maxLength={30}
+                                                        list="color-suggestions"
+                                                        contentAfter={<ChevronDownRegular />}
+                                                    />
+                                                    <datalist id="color-suggestions">
+                                                        <option value="Negro" />
+                                                        <option value="Blanco" />
+                                                        <option value="Gris" />
+                                                        <option value="Azul" />
+                                                        <option value="Rojo" />
+                                                        <option value="Plateado" />
+                                                        <option value="Verde" />
+                                                        <option value="Beige" />
+                                                        <option value="Multicolor" />
+                                                    </datalist>
+                                                </Field>
+                                            )}
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                            {cfg.condicion && (
+                                                <Field label="Condición Física">
+                                                    <Select name="condicion" value={formData.condicion || ''} onChange={handleInputChange}>
+                                                        <option value="Bueno">✅ Bueno</option>
+                                                        <option value="Regular">⚠️ Regular</option>
+                                                        <option value="Malo">❌ Malo</option>
+                                                        <option value="Chatarra">🗑️ Chatarra</option>
+                                                    </Select>
+                                                </Field>
+                                            )}
+                                            <Field label="Estado Operativo">
+                                                <Select name="estado" value={formData.estado || ''} onChange={handleInputChange}>
+                                                    {TIPOS_CONSUMIBLES.includes(formData.tipo_equipo) ? (
+                                                        <>
+                                                            <option value="Disponible">🔵 Disponible</option>
+                                                            {editMode && <option value="Asignado">🟠 Asignado</option>}
+                                                            {editMode && <option value="Agotado">⚪ Agotado</option>}
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <option value="Activo">🔵 Activo</option>
+                                                            <option value="Inactivo">⚪ Inactivo</option>
+                                                            <option value="Dado de Baja">⚫ Dado de Baja</option>
+                                                        </>
+                                                    )}
+                                                </Select>
                                             </Field>
                                         </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                                    {cfg.color && (
-                                        <Field label="Color" hint="Escribe para buscar o ingresa un nuevo color">
-                                            <Input name="color" value={formData.color || ''} onChange={handleInputChange} placeholder="Buscar o escribir color..." list="color-suggestions" contentAfter={<ChevronDownRegular />} />
-                                            <datalist id="color-suggestions">
-                                                <option value="Negro" />
-                                                <option value="Blanco" />
-                                                <option value="Gris" />
-                                                <option value="Azul" />
-                                                <option value="Rojo" />
-                                                <option value="Plateado" />
-                                                <option value="Verde" />
-                                                <option value="Beige" />
-                                                <option value="Multicolor" />
-                                            </datalist>
-                                        </Field>
+                                        {showEstadoWarning && cfg.condicion && (
+                                            <MessageBar
+                                                intent="warning"
+                                                layout="multiline"
+                                                actions={{
+                                                    children: (
+                                                        <Button
+                                                            appearance="transparent"
+                                                            onClick={() => {
+                                                                handleInputChange({
+                                                                    target: {
+                                                                        name: 'estado',
+                                                                        value: formData.condicion === 'Malo' ? 'Inactivo' : 'Activo'
+                                                                    }
+                                                                })
+                                                                setShowEstadoWarning(false)
+                                                            }}
+                                                        >
+                                                            Cambiar a {formData.condicion === 'Malo' ? 'Inactivo' : 'Activo'}
+                                                        </Button>
+                                                    )
+                                                }}
+                                            >
+                                                <MessageBarBody>
+                                                    La condición física mejoró, pero el estado sigue como <strong>{formData.estado}</strong>.
+                                                    ¿Deseas cambiarlo a <strong>{formData.condicion === 'Malo' ? 'Inactivo' : 'Activo'}</strong>?
+                                                </MessageBarBody>
+                                            </MessageBar>
+                                        )}
+                                    </div>
+
+                                    {cfg.grupos.includes('especificaciones') && (
+                                        <div className="flex flex-col gap-3">
+                                            <SeccionTitulo>Especificaciones</SeccionTitulo>
+                                            <Divider />
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                                <Field
+                                                    label={<CampoLabel nombre="procesador" formData={formData} deteccion={deteccion}>Procesador</CampoLabel>}
+                                                >
+                                                    <Input name="procesador" value={formData.procesador || ''} onChange={handleInputChange} placeholder="Ej. Intel Core i5-12400" />
+                                                </Field>
+                                                <Field
+                                                    label={<CampoLabel nombre="ram" formData={formData} deteccion={deteccion}>Memoria RAM</CampoLabel>}
+                                                >
+                                                    <Input name="ram" value={formData.ram || ''} onChange={handleInputChange} placeholder="Ej. 8 GB, 16 GB" />
+                                                </Field>
+                                                <Field
+                                                    label={<CampoLabel nombre="almacenamiento" formData={formData} deteccion={deteccion}>Almacenamiento</CampoLabel>}
+                                                >
+                                                    <Input name="almacenamiento" value={formData.almacenamiento || ''} onChange={handleInputChange} placeholder="Ej. 256 GB, 512 GB" />
+                                                </Field>
+                                                <Field
+                                                    label={<CampoLabel nombre="tipo_almacenamiento" formData={formData} deteccion={deteccion}>Tipo de Almacenamiento</CampoLabel>}
+                                                >
+                                                    <Input name="tipo_almacenamiento" value={formData.tipo_almacenamiento || ''} onChange={handleInputChange} placeholder="SSD, HDD, NVMe" />
+                                                </Field>
+                                                <Field
+                                                    label={<CampoLabel nombre="sistema_operativo" formData={formData} deteccion={deteccion}>Sistema Operativo</CampoLabel>}
+                                                >
+                                                    <Input name="sistema_operativo" value={formData.sistema_operativo || ''} onChange={handleInputChange} placeholder="Ej. Windows 11, Ubuntu 24.04" />
+                                                </Field>
+                                                <Field
+                                                    label={<CampoLabel nombre="direccion_mac" formData={formData} deteccion={deteccion}>Dirección MAC</CampoLabel>}
+                                                >
+                                                    <Input name="direccion_mac" value={formData.direccion_mac || ''} onChange={handleInputChange} placeholder="Ej. 00:1A:2B:3C:4D:5E" />
+                                                </Field>
+                                            </div>
+                                        </div>
                                     )}
 
                                     {cfg.grupos.includes('pantalla') && (
-                                        <Field label="Tamaño de Pantalla">
-                                            <Input name="tamano_pantalla" value={formData.tamano_pantalla || ''} onChange={handleInputChange} placeholder='Ej. 21.5", 27", 32"' />
-                                        </Field>
+                                        <div className="flex flex-col gap-3">
+                                            <SeccionTitulo>Especificaciones</SeccionTitulo>
+                                            <Divider />
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                                <Field
+                                                    label={<CampoLabel nombre="tamano_pantalla" formData={formData} deteccion={deteccion}>Tamaño de Pantalla</CampoLabel>}
+                                                >
+                                                    <Input name="tamano_pantalla" value={formData.tamano_pantalla || ''} onChange={handleInputChange} placeholder='Ej. 21.5", 27", 32"' />
+                                                </Field>
+                                            </div>
+                                        </div>
                                     )}
-                                </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                                    {cfg.condicion && (
-                                        <Field label="Condición Física">
-                                            <Select name="condicion" value={formData.condicion || ''} onChange={handleInputChange}>
-                                                <option value="Bueno">✅ Bueno</option>
-                                                <option value="Regular">⚠️ Regular</option>
-                                                <option value="Malo">❌ Malo</option>
-                                                <option value="Chatarra">🗑️ Chatarra</option>
-                                            </Select>
-                                        </Field>
+                                    {cfg.grupos.includes('toner') && (
+                                        <div className="flex flex-col gap-3">
+                                            <SeccionTitulo>
+                                                Datos del {formData.tipo_equipo === 'Contenedor de Tóner (Residuo)' ? 'Contenedor' : formData.tipo_equipo}
+                                            </SeccionTitulo>
+                                            <Divider />
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                                <Field label="Color del Tóner">
+                                                    <Select name="color_toner" value={formData.color_toner || ''} onChange={handleInputChange}>
+                                                        <option value="">Seleccionar color...</option>
+                                                        <option value="Negro">⚫ Negro</option>
+                                                        <option value="Cian">🔵 Cian</option>
+                                                        <option value="Magenta">🔴 Magenta</option>
+                                                        <option value="Amarillo">🟡 Amarillo</option>
+                                                    </Select>
+                                                </Field>
+                                                <Field label="Rendimiento (páginas)">
+                                                    <Input type="number" name="rendimiento" value={formData.rendimiento || ''} onChange={handleInputChange} placeholder="Ej. 1500 páginas" />
+                                                </Field>
+                                                <Field label="Número de Lote">
+                                                    <Input name="lote" value={formData.lote || ''} onChange={handleInputChange} placeholder="Lote de compra" />
+                                                </Field>
+                                                <Field label="Fecha Vencimiento">
+                                                    <Input name="fecha_vencimiento" type="date" value={formData.fecha_vencimiento || ''} onChange={handleInputChange} />
+                                                </Field>
+                                                <Field label="Proveedor">
+                                                    <Input name="proveedor" value={formData.proveedor || ''} onChange={handleInputChange} placeholder="Nombre del proveedor" />
+                                                </Field>
+                                                <Field label="Ubicación (Almacén)">
+                                                    <select
+                                                        name="ubicacion_almacen"
+                                                        value={formData.ubicacion_almacen || ''}
+                                                        onChange={handleInputChange}
+                                                        className="w-full text-sm border rounded-lg px-3 py-2.5 bg-white"
+                                                    >
+                                                        <option value="">Seleccionar ubicación...</option>
+                                                        {ambientes.map(a => (
+                                                            <option key={a.id} value={a.nombre}>📍 {a.nombre}</option>
+                                                        ))}
+                                                    </select>
+                                                </Field>
+                                            </div>
+                                        </div>
                                     )}
-                                    <Field label="Estado Operativo">
-                                        <Select name="estado" value={formData.estado || ''} onChange={handleInputChange}>
-                                            {TIPOS_CONSUMIBLES.includes(formData.tipo_equipo) ? (
-                                                <>
-                                                    <option value="Disponible">🟢 Disponible</option>
-                                                    {editMode && <option value="Asignado">🟠 Asignado</option>}
-                                                    {editMode && <option value="Agotado">🔴 Agotado</option>}
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <option value="Activo">🔵 Activo</option>
-                                                    <option value="Inactivo">⚪ Inactivo</option>
-                                                    <option value="Dado de Baja">⚫ Dado de Baja</option>
-                                                </>
-                                            )}
-                                        </Select>
-                                    </Field>
-                                </div>
 
-                                {showEstadoWarning && cfg.condicion && (
-                                    <MessageBar intent="warning" layout="multiline"
-                                        actions={{
-                                            children: (
-                                                <Button appearance="transparent" onClick={() => {
-                                                    handleInputChange({ target: { name: 'estado', value: formData.condicion === 'Malo' ? 'Inactivo' : 'Activo' } })
-                                                    setShowEstadoWarning(false)
-                                                }}>
-                                                    Cambiar a {formData.condicion === 'Malo' ? 'Inactivo' : 'Activo'}
-                                                </Button>
-                                            )
-                                        }}
-                                    >
-                                        <MessageBarBody>
-                                            La condición física mejoró, pero el estado sigue como <strong>{formData.estado}</strong>.
-                                            ¿Deseas cambiarlo a <strong>{formData.condicion === 'Malo' ? 'Inactivo' : 'Activo'}</strong>?
-                                        </MessageBarBody>
-                                    </MessageBar>
-                                )}
-
-                                        </>
-                                        )}
-                                    </>
-                                ) : !mostrarGrupoChips && (
-                                    <MessageBar intent="info">
-                                        <MessageBarBody>
-                                            Selecciona un tipo de bien para continuar.
-                                        </MessageBarBody>
-                                    </MessageBar>
-                                )}
-                            </div>
-
-                            {cfg.grupos.includes('toner') && (
-                                <div className="bg-amber-50 p-5 rounded-xl border border-amber-200">
-                                    <Subtitle2 className="text-amber-700 flex items-center gap-2 mb-3">
-                                        <CartRegular />
-                                        Datos del {formData.tipo_equipo === 'Contenedor de Tóner (Residuo)' ? 'Contenedor' : formData.tipo_equipo}
-                                    </Subtitle2>
-                                    <div className="grid grid-cols-2 gap-4">
-                                        <Field label="Color del Tóner">
-                                            <Select name="color_toner" value={formData.color_toner || ''} onChange={handleInputChange}>
-                                                <option value="">Seleccionar color...</option>
-                                                <option value="Negro">⚫ Negro</option>
-                                                <option value="Cian">🔵 Cian</option>
-                                                <option value="Magenta">🔴 Magenta</option>
-                                                <option value="Amarillo">🟡 Amarillo</option>
-                                            </Select>
-                                        </Field>
-                                        <Field label="Rendimiento (páginas)">
-                                            <Input type="number" name="rendimiento" value={formData.rendimiento || ''} onChange={handleInputChange} placeholder="Ej. 1500 páginas" />
-                                        </Field>
-                                        <Field label="Número de Lote">
-                                            <Input name="lote" value={formData.lote || ''} onChange={handleInputChange} placeholder="Lote de compra" />
-                                        </Field>
-                                        <Field label="Fecha Vencimiento">
-                                            <Input name="fecha_vencimiento" type="date" value={formData.fecha_vencimiento || ''} onChange={handleInputChange} />
-                                        </Field>
-                                        <Field label="Proveedor">
-                                            <Input name="proveedor" value={formData.proveedor || ''} onChange={handleInputChange} placeholder="Nombre del proveedor" />
-                                        </Field>
-                                        <Field label="Ubicación (Almacén)">
-                                            <select name="ubicacion_almacen" value={formData.ubicacion_almacen || ''} onChange={handleInputChange} className="w-full text-sm border rounded-lg px-3 py-2.5 bg-white">
-                                                <option value="">Seleccionar ubicación...</option>
-                                                {ambientes.map(a => (
-                                                    <option key={a.id} value={a.nombre}>📍 {a.nombre}</option>
-                                                ))}
-                                            </select>
-                                        </Field>
-                                    </div>
-                                </div>
+                                    {!cfg.grupos.includes('especificaciones') && !cfg.grupos.includes('pantalla') && !cfg.grupos.includes('toner') && (
+                                        <p className="text-xs text-gray-500">
+                                            No se requieren especificaciones adicionales para este tipo de bien.
+                                        </p>
+                                    )}
+                                </>
                             )}
-
-                            {!mostrarResumenTecnico && cfg.grupos.includes('especificaciones') && (
-                                <div className="bg-cyan-50 p-5 rounded-xl border border-cyan-200">
-                                    <Subtitle2 className="text-cyan-700 flex items-center gap-2 mb-3">
-                                        <LaptopRegular />
-                                        Especificaciones del Equipo
-                                    </Subtitle2>
-                                    <div className="grid grid-cols-2 gap-4">
-                                        <Field label="Procesador">
-                                            <Input name="procesador" value={formData.procesador || ''} onChange={handleInputChange} placeholder="Ej. Intel Core i5-12400" />
-                                        </Field>
-                                        <Field label="Memoria RAM">
-                                            <Input name="ram" value={formData.ram || ''} onChange={handleInputChange} placeholder="Ej. 8 GB, 16 GB" />
-                                        </Field>
-                                        <Field label="Almacenamiento">
-                                            <Input name="almacenamiento" value={formData.almacenamiento || ''} onChange={handleInputChange} placeholder="Ej. 256 GB, 512 GB" />
-                                        </Field>
-                                        <Field label="Tipo de Almacenamiento">
-                                            <Input name="tipo_almacenamiento" value={formData.tipo_almacenamiento || ''} onChange={handleInputChange} placeholder="SSD, HDD, NVMe" />
-                                        </Field>
-                                        <Field label="Sistema Operativo">
-                                            <Input name="sistema_operativo" value={formData.sistema_operativo || ''} onChange={handleInputChange} placeholder="Ej. Windows 11, Ubuntu 24.04" />
-                                        </Field>
-                                        <Field label="Dirección MAC">
-                                            <Input name="direccion_mac" value={formData.direccion_mac || ''} onChange={handleInputChange} placeholder="Ej. 00:1A:2B:3C:4D:5E" />
-                                        </Field>
-                                    </div>
-                                </div>
-                            )}
-
-                            {!cfg.grupos.includes('especificaciones') && !cfg.grupos.includes('toner') && (
-                                <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-8 flex flex-col items-center gap-2 text-gray-400">
-                                    <DesktopRegular style={{ fontSize: 40 }} />
-                                    <p className="text-sm">No se requieren especificaciones adicionales para este tipo de equipo.</p>
-                                </div>
-                            )}
-
-                            <MessageBar intent="info">
-                                <MessageBarBody>
-                                    Recuerda completar los datos en la pestaña <strong>Administrativo</strong>
-                                </MessageBarBody>
-                            </MessageBar>
                         </div>
                     )}
 
                     {activeFormTab === 'administrativo' && (
-                        <div className="flex flex-col gap-4">
-                            <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col gap-3">
-                                <Subtitle2 className="text-blue-600 flex items-center gap-2">
-                                    <span className="w-1.5 h-4 bg-blue-600 rounded-full"></span>
-                                    Identificadores
-                                </Subtitle2>
+                        <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col gap-4">
+                            <div className="flex flex-col gap-3">
+                                <SeccionTitulo>Identificadores</SeccionTitulo>
                                 <Divider />
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <Field label="Código Patrimonial">
-                                        <Input name="codigo_patrimonial" value={formData.codigo_patrimonial || ''} onChange={handleInputChange} placeholder="742212340001" className="font-mono" />
-                                    </Field>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                    <div ref={(el) => { adminRefs.current.codigo_patrimonial = el }}>
+                                        <Field label="Código Patrimonial">
+                                            <Input
+                                                name="codigo_patrimonial"
+                                                value={formData.codigo_patrimonial || ''}
+                                                onChange={handleInputChange}
+                                                placeholder="742212340001"
+                                                maxLength={20}
+                                                className="font-mono"
+                                                style={{ width: '100%' }}
+                                            />
+                                        </Field>
+                                    </div>
                                     <Field
                                         label="Código TI Interno"
                                         hint={esContextoEstacion
@@ -568,13 +793,14 @@ const DrawerBien = ({
                                             value={formData.codigo_ti || ''}
                                             onChange={handleInputChange}
                                             placeholder="UGEL-TI-045"
+                                            maxLength={50}
                                             className="font-mono"
                                             list="codigo-ti-suggestions"
                                             disabled={esContextoEstacion}
                                         />
                                         {!esContextoEstacion && (
                                             <datalist id="codigo-ti-suggestions">
-                                                {codigosEstacion.map(codigo => (
+                                                {codigosEstacion.map((codigo) => (
                                                     <option key={codigo} value={codigo} />
                                                 ))}
                                             </datalist>
@@ -583,16 +809,21 @@ const DrawerBien = ({
                                 </div>
                             </div>
 
-                            <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col gap-3">
-                                <Subtitle2 className="text-blue-600 flex items-center gap-2">
-                                    <span className="w-1.5 h-4 bg-blue-600 rounded-full"></span>
-                                    Logística y Estados
-                                </Subtitle2>
+                            <div className="flex flex-col gap-3">
+                                <SeccionTitulo>Logística y Estados</SeccionTitulo>
                                 <Divider />
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                    <Field label="Año Compra">
-                                        <Input type="number" name="anio_compra" value={formData.anio_compra || ''} onChange={handleInputChange} />
-                                    </Field>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-start">
+                                    <div ref={(el) => { adminRefs.current.anio_compra = el }}>
+                                        <Field label="Año Compra">
+                                            <Input
+                                                type="number"
+                                                name="anio_compra"
+                                                value={formData.anio_compra || ''}
+                                                onChange={handleInputChange}
+                                                style={{ width: '100%' }}
+                                            />
+                                        </Field>
+                                    </div>
                                     <Field label="Valor (S/)">
                                         <Input type="number" name="valor_compra" value={formData.valor_compra || ''} onChange={handleInputChange} placeholder="0.00" step="0.01" />
                                     </Field>
@@ -602,35 +833,72 @@ const DrawerBien = ({
                                 </div>
                             </div>
 
-                            <MessageBar intent="info">
-                                <MessageBarBody>
-                                    La <strong>asignación a un responsable</strong>, el <strong>área</strong> y la{' '}
-                                    <strong>ubicación física</strong> se gestionan en el módulo{' '}
-                                    <strong>Asignaciones</strong>. Aquí solo se registran los datos del bien.
-                                </MessageBarBody>
-                            </MessageBar>
+                            <p className="text-xs text-gray-500">
+                                La asignación a un responsable, el área y la ubicación física se gestionan en el módulo
+                                {' '}<strong>Asignaciones</strong>. Aquí solo se registran los datos del bien.
+                            </p>
 
-                            <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col gap-3">
-                                <Subtitle2 className="text-blue-600 flex items-center gap-2">
-                                    <span className="w-1.5 h-4 bg-blue-600 rounded-full"></span>
-                                    Notas
-                                </Subtitle2>
+                            <div className="flex flex-col gap-3">
+                                <SeccionTitulo>Notas</SeccionTitulo>
                                 <Divider />
                                 <Field label="Observaciones">
-                                    <Textarea name="other" value={formData.other || ''} onChange={handleInputChange} rows={3} placeholder="Detalles de entrega, componentes incluidos, incidencias..." />
+                                    <Textarea
+                                        name="other"
+                                        value={formData.other || ''}
+                                        onChange={handleInputChange}
+                                        rows={3}
+                                        placeholder="Detalles de entrega, componentes incluidos, incidencias..."
+                                    />
                                 </Field>
                             </div>
                         </div>
                     )}
                 </div>
 
-                <div className="sticky bottom-0 bg-white border-t border-gray-200 p-4 flex gap-2 justify-end">
-                    <Button appearance="secondary" onClick={handleCloseRequest}>Cancelar</Button>
-                    <Button appearance="primary" onClick={() => setShowConfirmSave(true)} disabled={!formData.tipo_equipo}>
-                        {editMode ? 'Actualizar' : 'Guardar'}
-                    </Button>
+                <div className="sticky bottom-0 bg-white border-t border-gray-200 p-4 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-gray-500 min-w-0">
+                        {!formData.tipo_equipo
+                            ? 'Selecciona un tipo de bien.'
+                            : !editMode && faltantesAdmin.length > 0
+                                ? 'Faltan datos administrativos (no bloquean el guardado).'
+                                : ''}
+                    </span>
+                    <div className="flex flex-wrap gap-2 justify-end">
+                        <Button appearance="secondary" onClick={handleCloseRequest}>Cancelar</Button>
+                        {activeFormTab === 'administrativo' && (
+                            <Button appearance="secondary" onClick={() => setActiveFormTab('datos')}>
+                                Volver a Datos
+                            </Button>
+                        )}
+                        {editMode ? (
+                            <Button
+                                appearance="primary"
+                                onClick={() => setShowConfirmSave(true)}
+                                disabled={!formData.tipo_equipo}
+                            >
+                                {activeFormTab === 'datos' ? 'Actualizar' : 'Actualizar bien'}
+                            </Button>
+                        ) : activeFormTab === 'datos' ? (
+                            <Button
+                                appearance="primary"
+                                onClick={continuarAAdministrativo}
+                                disabled={!formData.tipo_equipo}
+                            >
+                                Continuar a Administrativo
+                            </Button>
+                        ) : (
+                            <Button
+                                appearance="primary"
+                                onClick={() => setShowConfirmSave(true)}
+                                disabled={!formData.tipo_equipo}
+                            >
+                                Guardar bien
+                            </Button>
+                        )}
+                    </div>
                 </div>
             </DrawerBody>
+
             <Dialog open={showConfirmSave} onOpenChange={(_, d) => setShowConfirmSave(d.open)}>
                 <DialogSurface>
                     <DialogBody>
@@ -647,20 +915,12 @@ const DrawerBien = ({
                                         </MessageBarBody>
                                     </MessageBar>
                                 )}
-                                <Card className="!p-4 flex flex-col gap-3">
-                                    <div className="flex items-center gap-3">
-                                        <div className="p-2 bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg">
-                                            {formData.tipo_equipo === 'Laptop' && <LaptopRegular style={{ fontSize: 24 }} />}
-                                            {formData.tipo_equipo === 'Impresora' && <PrintRegular style={{ fontSize: 24 }} />}
-                                            {formData.tipo_equipo === 'Monitor' && <TvRegular style={{ fontSize: 24 }} />}
-                                            {formData.tipo_equipo === 'Cámara' && <CameraRegular style={{ fontSize: 24 }} />}
-                                            {TIPOS_CONSUMIBLES.includes(formData.tipo_equipo) && <CartRegular style={{ fontSize: 24 }} />}
-                                            {!['Laptop', 'Impresora', 'Monitor', 'Cámara', ...TIPOS_CONSUMIBLES].includes(formData.tipo_equipo) && <DesktopRegular style={{ fontSize: 24 }} />}
-                                        </div>
-                                        <div>
-                                            <p className="font-bold text-gray-800">{formData.tipo_equipo || 'Nuevo Equipo'}</p>
-                                            <p className="text-xs text-gray-500">{formData.marca || 'Marca'} — {formData.modelo || 'Modelo'}</p>
-                                        </div>
+                                <div className="rounded-lg border border-gray-200 p-3 flex flex-col gap-2">
+                                    <div>
+                                        <p className="font-semibold text-gray-800">{formData.tipo_equipo || 'Nuevo Equipo'}</p>
+                                        <p className="text-xs text-gray-500">
+                                            {formData.marca || 'Marca'} — {formData.modelo || 'Modelo'}
+                                        </p>
                                     </div>
                                     <Divider />
                                     <div className="grid grid-cols-2 gap-2 text-xs">
@@ -673,9 +933,16 @@ const DrawerBien = ({
                                         <span className="text-gray-500">Condición:</span>
                                         <span className="font-medium text-right">{formData.condicion || '—'}</span>
                                         <span className="text-gray-500">Valor:</span>
-                                        <span className="font-semibold text-right">{formData.valor_compra ? `S/ ${parseFloat(formData.valor_compra).toFixed(2)}` : 'S/ 0.00'}</span>
+                                        <span className="font-semibold text-right">
+                                            {formData.valor_compra ? `S/ ${parseFloat(formData.valor_compra).toFixed(2)}` : 'S/ 0.00'}
+                                        </span>
                                     </div>
-                                </Card>
+                                    {deteccion && (
+                                        <p className="text-[11px] text-gray-500">
+                                            Datos técnicos: {modoOrigen === 'mixto' ? 'agente (con campos editados manualmente)' : 'obtenidos con agente'}.
+                                        </p>
+                                    )}
+                                </div>
                             </div>
                         </DialogContent>
                         <DialogActions>
@@ -689,6 +956,7 @@ const DrawerBien = ({
                     </DialogBody>
                 </DialogSurface>
             </Dialog>
+
             <Dialog open={Boolean(conflictoDuplicado)} onOpenChange={(_, d) => { if (!d.open) cerrarConflictoDuplicado?.() }}>
                 <DialogSurface style={{ maxWidth: '640px' }}>
                     <DialogBody>
@@ -714,7 +982,10 @@ const DrawerBien = ({
 
                                 {['duros', 'blandos'].map(grupo => (
                                     (conflictoDuplicado?.[grupo] || []).map((conflicto, idx) => (
-                                        <Card key={`${grupo}-${conflicto.campo}-${conflicto.existente?.id || idx}`} className="!p-3 flex flex-col gap-1">
+                                        <div
+                                            key={`${grupo}-${conflicto.campo}-${conflicto.existente?.id || idx}`}
+                                            className="border-b border-gray-100 pb-2 last:border-b-0 flex flex-col gap-1"
+                                        >
                                             <div className="flex items-center justify-between gap-2">
                                                 <span className="text-sm font-semibold text-gray-800">{conflicto.etiqueta}</span>
                                                 <span className="text-xs font-mono text-gray-500 break-all">{conflicto.valor}</span>
@@ -723,7 +994,7 @@ const DrawerBien = ({
                                             <p className="text-xs text-gray-500">
                                                 Existente: <span className="font-medium text-gray-700">{resumenBienExistente(conflicto.existente)}</span>
                                             </p>
-                                        </Card>
+                                        </div>
                                     ))
                                 ))}
 
@@ -755,7 +1026,10 @@ const DrawerBien = ({
                                     {conflictoDuplicado?.duros?.length > 0 ? (
                                         <Button
                                             appearance="primary"
-                                            onClick={() => actualizarExistente?.(conflictoDuplicado.duros.find(d => d.existente)?.existente || conflictoDuplicado.blandos.find(b => b.existente)?.existente)}
+                                            onClick={() => actualizarExistente?.(
+                                                conflictoDuplicado.duros.find(d => d.existente)?.existente ||
+                                                conflictoDuplicado.blandos.find(b => b.existente)?.existente
+                                            )}
                                         >
                                             Actualizar existente
                                         </Button>
@@ -778,35 +1052,131 @@ const DrawerBien = ({
                     </DialogBody>
                 </DialogSurface>
             </Dialog>
-            <Dialog open={confirmClose} onOpenChange={(_, d) => setConfirmClose(d.open)}>
+
+            <Dialog open={Boolean(tipoPendiente)} onOpenChange={(_, d) => { if (!d.open) cancelarCambioTipo() }}>
                 <DialogSurface>
                     <DialogBody>
-                        <DialogTitle>¿Salir sin guardar?</DialogTitle>
+                        <DialogTitle>Cambiar tipo de bien</DialogTitle>
                         <DialogContent>
-                            <div className="flex flex-col gap-3">
-                                <p className="text-sm text-gray-600">
-                                    Tienes cambios sin guardar en el formulario. Si sales ahora, se perderán los datos que modificaste.
+                            <div className="flex flex-col gap-2 text-sm text-gray-600">
+                                <p>
+                                    ¿Cambiar de <strong>{getTipoLabel(formData.tipo_equipo)}</strong> a{' '}
+                                    <strong>{getTipoLabel(tipoPendiente)}</strong>?
                                 </p>
-                                <Card className="!p-3">
-                                    <div className="flex items-center gap-2 text-xs">
-                                        <span className="font-semibold text-gray-800">{formData.tipo_equipo || 'Nuevo Equipo'}</span>
-                                        <span className="text-gray-400">·</span>
-                                        <span className="text-gray-500">{[formData.marca, formData.modelo].filter(Boolean).join(' ') || '—'}</span>
-                                    </div>
-                                    {formData.serie && (
-                                        <p className="text-xs text-gray-400 mt-1 font-mono">Serie: {formData.serie}</p>
-                                    )}
-                                </Card>
+                                <p>
+                                    Se conservarán {preservadosTexto} y los datos administrativos. Solo se limpiarán las
+                                    especificaciones que no correspondan al nuevo tipo.
+                                </p>
+                                {deteccion && (
+                                    <p>
+                                        {deteccionCompatibleConTipo
+                                            ? 'Los datos detectados por el agente se conservan.'
+                                            : 'Se limpiará la detección del agente porque no aplica al nuevo tipo.'}
+                                    </p>
+                                )}
                             </div>
                         </DialogContent>
                         <DialogActions>
-                            <Button appearance="secondary" onClick={handleCancelClose}>
-                                Seguir editando
+                            <Button appearance="secondary" onClick={cancelarCambioTipo}>
+                                Cancelar
                             </Button>
-                            <Button appearance="subtle" className="text-red-600" onClick={handleConfirmClose}>
-                                Descartar cambios
+                            <Button appearance="primary" onClick={confirmarCambioTipo}>
+                                Cambiar tipo
                             </Button>
                         </DialogActions>
+                    </DialogBody>
+                </DialogSurface>
+            </Dialog>
+
+            <Dialog open={confirmClose} onOpenChange={handleConfirmDialogOpenChange}>
+                <DialogSurface
+                    aria-describedby={descripcionSalidaId}
+                    style={{
+                        maxWidth: 460,
+                        width: 'calc(100vw - 32px)',
+                        padding: 20,
+                        border: '1px solid #e5e7eb',
+                        borderRadius: 14,
+                        boxShadow: '0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06)'
+                    }}
+                >
+                    <DialogBody style={{ gap: 14 }}>
+                        <DialogTitle style={{ fontSize: 18, lineHeight: 1.3 }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                                <span
+                                    aria-hidden="true"
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        width: 28,
+                                        height: 28,
+                                        borderRadius: '9999px',
+                                        backgroundColor: '#fffbeb',
+                                        color: '#d97706',
+                                        flexShrink: 0
+                                    }}
+                                >
+                                    <WarningRegular style={{ fontSize: 16 }} />
+                                </span>
+                                <span>¿Salir sin guardar?</span>
+                            </span>
+                        </DialogTitle>
+                        <DialogContent>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                                <p
+                                    id={descripcionSalidaId}
+                                    className="text-sm text-gray-600"
+                                    style={{ margin: 0 }}
+                                >
+                                    Hay cambios sin guardar en este formulario. Si sales ahora, se perderán.
+                                </p>
+                                <div
+                                    style={{
+                                        borderRadius: 10,
+                                        border: '1px solid #f1f5f9',
+                                        backgroundColor: '#f8fafc',
+                                        padding: '10px 12px',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: 2,
+                                        minWidth: 0
+                                    }}
+                                >
+                                    <span
+                                        className="text-sm font-medium text-gray-800 truncate"
+                                        title={lineaResumen}
+                                    >
+                                        {lineaResumen}
+                                    </span>
+                                    <span
+                                        className="text-xs text-gray-500 font-mono truncate"
+                                        title={`Serie: ${serieResumen}`}
+                                    >
+                                        Serie: {serieResumen}
+                                    </span>
+                                </div>
+                            </div>
+                        </DialogContent>
+                        <div className="dialogo-salida__acciones">
+                            <Button
+                                appearance="primary"
+                                autoFocus
+                                onClick={handleCancelClose}
+                                className="dialogo-salida__seguro"
+                                style={{ whiteSpace: 'nowrap', flexShrink: 0, height: 32 }}
+                            >
+                                Seguir editando
+                            </Button>
+                            <Button
+                                appearance="subtle"
+                                onClick={handleConfirmClose}
+                                className="dialogo-salida__descartar"
+                                style={{ whiteSpace: 'nowrap', flexShrink: 0, height: 32 }}
+                            >
+                                Descartar cambios
+                            </Button>
+                        </div>
                     </DialogBody>
                 </DialogSurface>
             </Dialog>
