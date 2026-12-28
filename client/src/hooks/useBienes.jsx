@@ -5,6 +5,7 @@ import { handleApiError } from '../lib/errorHandler'
 import { buildMostrarToast } from '../lib/toastUtils'
 import { TIPOS_CONSUMIBLES } from '../lib/utils'
 import { getCamposAplicables } from '../lib/bienesConfig'
+import { agruparEquiposPorOC, esEquipoPatrimonial } from '../lib/equiposOC'
 import {
     esTipoAsistido,
     esTipoComputo,
@@ -12,7 +13,12 @@ import {
     normalizarDeteccionMonitor,
     tieneDatosDeteccion,
     esErrorPermisos,
-    normalizarMac
+    normalizarMac,
+    formatearMac,
+    CAMPOS_DETECCION,
+    camposDetectadosEquipo,
+    camposDetectadosMonitor,
+    resumenEquipoDetectado
 } from '../lib/agenteUtils'
 import {
     TIPOS_POR_TAB,
@@ -102,6 +108,161 @@ function setCache(key, data) {
     cache.set(key, { data, timestamp: Date.now() })
 }
 
+const CONFLICTOS_VACIOS = { duros: [], blandos: [], asociacion: [] }
+
+async function fetchAgentito(path, timeoutMs = 30000) {
+    const controllers = []
+    const intentos = AGENTITO_URLS.map(base => {
+        const controller = new AbortController()
+        controllers.push(controller)
+        return new Promise((resolve, reject) => {
+            const timeoutId = setTimeout(() => {
+                controller.abort()
+                reject(new Error('Timeout'))
+            }, timeoutMs)
+            fetch(base + path, { signal: controller.signal })
+                .then(res => {
+                    clearTimeout(timeoutId)
+                    if (!res.ok) {
+                        reject(new Error('Status ' + res.status))
+                        return
+                    }
+                    resolve({ res, controller })
+                })
+                .catch(err => {
+                    clearTimeout(timeoutId)
+                    reject(err)
+                })
+        })
+    })
+    try {
+        const ganador = await Promise.any(intentos)
+        controllers.forEach(c => {
+            if (c !== ganador.controller) {
+                try { c.abort() } catch { /* ignorar */ }
+            }
+        })
+        return ganador.res
+    } catch {
+        controllers.forEach(c => {
+            try { c.abort() } catch { /* ignorar */ }
+        })
+        return null
+    }
+}
+
+async function buscarConflictos(datos, excludeId) {
+    const duros = []
+    const blandos = []
+    const asociacion = []
+    const existentesVistos = new Map()
+
+    const serie = String(datos.serie || '').trim()
+    const patrimonio = String(datos.codigo_patrimonial || '').trim()
+    const codigoTi = String(datos.codigo_ti || '').trim()
+    const macNormalizada = normalizarMac(datos.direccion_mac)
+    const macValida = macNormalizada.length === 12
+
+    const consultas = []
+    consultas.push(
+        serie && !/^SIN-SERIE-/i.test(serie)
+            ? (() => {
+                let q = supabase.from('bienes').select('*').eq('serie', serie)
+                if (excludeId) q = q.neq('id', excludeId)
+                return q
+            })()
+            : Promise.resolve({ data: [], error: null })
+    )
+    consultas.push(
+        patrimonio
+            ? (() => {
+                let q = supabase.from('bienes').select('*').eq('codigo_patrimonial', patrimonio)
+                if (excludeId) q = q.neq('id', excludeId)
+                return q
+            })()
+            : Promise.resolve({ data: [], error: null })
+    )
+    consultas.push(
+        macValida
+            ? supabase.from('bienes').select('*').not('direccion_mac', 'is', null)
+            : Promise.resolve({ data: [], error: null })
+    )
+    consultas.push(
+        codigoTi
+            ? (() => {
+                let q = supabase.from('bienes').select('*').eq('codigo_ti', codigoTi)
+                if (excludeId) q = q.neq('id', excludeId)
+                return q
+            })()
+            : Promise.resolve({ data: [], error: null })
+    )
+
+    const [serieRes, patrimonioRes, macRes, codigoTiRes] = await Promise.all(consultas)
+    if (serieRes.error) throw serieRes.error
+    if (patrimonioRes.error) throw patrimonioRes.error
+    if (macRes.error) throw macRes.error
+    if (codigoTiRes.error) throw codigoTiRes.error
+
+    const registrarExistente = (bien) => {
+        if (bien && !existentesVistos.has(bien.id)) existentesVistos.set(bien.id, bien)
+    }
+
+    ;(serieRes.data || []).forEach(existente => {
+        registrarExistente(existente)
+        duros.push({
+            campo: 'serie',
+            etiqueta: 'Número de serie',
+            valor: serie,
+            mensaje: 'Ya existe un bien registrado con este número de serie.',
+            existente
+        })
+    })
+
+    ;(patrimonioRes.data || []).forEach(existente => {
+        registrarExistente(existente)
+        duros.push({
+            campo: 'codigo_patrimonial',
+            etiqueta: 'Código patrimonial',
+            valor: patrimonio,
+            mensaje: 'Ya existe un bien registrado con este código patrimonial.',
+            existente
+        })
+    })
+
+    ;(macRes.data || []).forEach(existente => {
+        if (!macValida || normalizarMac(existente.direccion_mac) !== macNormalizada) return
+        registrarExistente(existente)
+        blandos.push({
+            campo: 'direccion_mac',
+            etiqueta: 'Dirección MAC',
+            valor: String(datos.direccion_mac || '').trim(),
+            mensaje: 'Otro bien ya tiene registrada esta dirección MAC. Puede ser la misma máquina con otro registro.',
+            existente
+        })
+    })
+
+    ;(codigoTiRes.data || []).forEach(existente => {
+        registrarExistente(existente)
+        if (existente.tipo_equipo === datos.tipo_equipo) {
+            blandos.push({
+                campo: 'codigo_ti',
+                etiqueta: 'Código TI',
+                valor: codigoTi,
+                mensaje: `Ya existe un bien de tipo ${datos.tipo_equipo} en la estación ${codigoTi}.`,
+                existente
+            })
+        } else {
+            asociacion.push({
+                codigoTi,
+                existente,
+                mensaje: `Se asociará a la estación ${codigoTi} (ya contiene ${existente.tipo_equipo}).`
+            })
+        }
+    })
+
+    return { duros, blandos, asociacion }
+}
+
 const useBienes = () => {
     const [bienes, setBienes] = useState([])
     const [loading, setLoading] = useState(true)
@@ -133,7 +294,7 @@ const useBienes = () => {
     const [openImportarExcelDrawer, setOpenImportarExcelDrawer] = useState(false)
     const [deleteOCTarget, setDeleteOCTarget] = useState(null)
     const [ocBloqueoInfo, setOcBloqueoInfo] = useState(null)
-    const [bienesSinOC, setBienesSinOC] = useState([])
+    const [equiposBienes, setEquiposBienes] = useState([])
     const [filtroOC, setFiltroOC] = useState('todos')
     const [subFiltroTipo, setSubFiltroTipo] = useState('todos')
     const [vistaResetKey, setVistaResetKey] = useState(0)
@@ -149,6 +310,9 @@ const useBienes = () => {
     const submittingRef = useRef(false)
     const loadGenRef = useRef(0)
     const situacionGenRef = useRef(0)
+    const agentePingRef = useRef(0)
+    const agenteSolicitudRef = useRef(0)
+    const conflictosInlineSeqRef = useRef(0)
 
     const [tonerCountsByDetalle, setTonerCountsByDetalle] = useState({})
     const [tonersSinOC, setTonersSinOC] = useState([])
@@ -156,52 +320,32 @@ const useBienes = () => {
     const [monitoresDetectados, setMonitoresDetectados] = useState([])
     const [monitorSeleccionadoIndex, setMonitorSeleccionadoIndex] = useState(null)
     const [agenteEstado, setAgenteEstado] = useState({ fase: 'idle', mensaje: '', advertencia: '' })
+    const [agenteDisponible, setAgenteDisponible] = useState(null)
     const [deteccion, setDeteccion] = useState(null)
     const [conflictoDuplicado, setConflictoDuplicado] = useState(null)
+    const [conflictosInline, setConflictosInline] = useState(CONFLICTOS_VACIOS)
     const [deteccionPendiente, setDeteccionPendiente] = useState(null)
     const [serieError, setSerieError] = useState('')
     const [situacionImpresoras, setSituacionImpresoras] = useState({})
 
-    async function fetchAgentito(path, timeoutMs = 30000) {
-      const controllers = []
-      const intentos = AGENTITO_URLS.map(base => {
-        const controller = new AbortController()
-        controllers.push(controller)
-        return new Promise((resolve, reject) => {
-          const timeoutId = setTimeout(() => {
-            controller.abort()
-            reject(new Error('Timeout'))
-          }, timeoutMs)
-          fetch(base + path, { signal: controller.signal })
-            .then(res => {
-              clearTimeout(timeoutId)
-              if (!res.ok) {
-                reject(new Error('Status ' + res.status))
-                return
-              }
-              resolve({ res, controller })
-            })
-            .catch(err => {
-              clearTimeout(timeoutId)
-              reject(err)
-            })
-        })
-      })
-      try {
-        const ganador = await Promise.any(intentos)
-        controllers.forEach(c => {
-          if (c !== ganador.controller) {
-            try { c.abort() } catch { /* ignorar */ }
-          }
-        })
-        return ganador.res
-      } catch {
-        controllers.forEach(c => {
-          try { c.abort() } catch { /* ignorar */ }
-        })
-        return null
-      }
-    }
+    const camposEditados = useMemo(() => {
+        if (!deteccion) return []
+        const campos = deteccion.campos || CAMPOS_DETECCION.filter(campo =>
+            String(deteccion.datos?.[campo] ?? '').trim() !== ''
+        )
+        return campos.filter(campo =>
+            String(formData[campo] ?? '').trim() !== String(deteccion.datos?.[campo] ?? '').trim()
+        )
+    }, [deteccion, formData])
+    const modoOrigen = !deteccion ? 'manual' : (camposEditados.length > 0 ? 'mixto' : 'agente')
+    const camposDetectados = deteccion?.campos || []
+    const metadatosOrigen = useMemo(() => ({
+        modo: modoOrigen,
+        detectadoEn: deteccion?.fecha || null,
+        equipoDetectado: deteccion?.resumen || null,
+        camposDetectados: deteccion?.campos || [],
+        camposEditados
+    }), [modoOrigen, deteccion, camposEditados])
 
     // Stats se calculan desde una query ligera (solo tipo_equipo, sin filtros)
     const [statsLight, setStatsLight] = useState([])
@@ -229,19 +373,72 @@ const useBienes = () => {
         return () => clearTimeout(timer)
     }, [searchTerm])
 
+    const agrupacionEquiposOC = useMemo(() => agruparEquiposPorOC({
+        compras: comprasEquipos,
+        bienes: equiposBienes,
+        searchTerm: debouncedSearch
+    }), [comprasEquipos, equiposBienes, debouncedSearch])
+
+    const {
+        grupos: equiposPorOC,
+        sinOC: bienesSinOC,
+        resumenSinOC
+    } = agrupacionEquiposOC
+
+    useEffect(() => {
+        if (!openDrawer || editMode || !esTipoAsistido(formData.tipo_equipo) || agenteEstado.fase !== 'idle') return
+        const ahora = Date.now()
+        if (agenteDisponible !== null && ahora - agentePingRef.current < 15000) return
+        let cancelado = false
+        fetchAgentito('/api/ping', 4000).then(res => {
+            if (cancelado) return
+            agentePingRef.current = Date.now()
+            setAgenteDisponible(Boolean(res))
+        })
+        return () => { cancelado = true }
+    }, [openDrawer, editMode, formData.tipo_equipo, agenteEstado.fase, agenteDisponible])
+
+    useEffect(() => {
+        const seq = ++conflictosInlineSeqRef.current
+        if (!openDrawer || editMode) return
+        const tieneIdentificadores = Boolean(
+            String(formData.serie || '').trim() ||
+            String(formData.codigo_patrimonial || '').trim() ||
+            String(formData.codigo_ti || '').trim() ||
+            normalizarMac(formData.direccion_mac).length === 12
+        )
+        const datosActuales = formData
+        const timer = setTimeout(async () => {
+            if (!tieneIdentificadores || !datosActuales.tipo_equipo) {
+                if (seq === conflictosInlineSeqRef.current) setConflictosInline(CONFLICTOS_VACIOS)
+                return
+            }
+            try {
+                const resultado = await buscarConflictos(datosActuales, null)
+                if (seq !== conflictosInlineSeqRef.current) return
+                setConflictosInline(resultado)
+            } catch (error) {
+                console.warn('[useBienes] No se pudieron verificar duplicados inline:', error)
+                if (seq === conflictosInlineSeqRef.current) setConflictosInline(CONFLICTOS_VACIOS)
+            }
+        }, tieneIdentificadores ? 500 : 0)
+        return () => clearTimeout(timer)
+    }, [openDrawer, editMode, formData])
+
+    const busquedaActiva = activeTab === 'equipos' ? '' : debouncedSearch
+
     useEffect(() => {
         const gen = ++loadGenRef.current
         if (activeTab === 'consumibles') {
             setBienes([])
-            cargarCompras(debouncedSearch, gen)
+            cargarCompras(busquedaActiva, gen)
         } else if (activeTab === 'equipos') {
             setBienes([])
-            cargarComprasEquipos(debouncedSearch, gen)
-            cargarBienesSinOC(gen)
+            cargarEquiposOC(gen)
         } else {
             cargarBienesPorCategoria(activeTab, gen)
         }
-    }, [activeTab, debouncedSearch])
+    }, [activeTab, busquedaActiva])
 
     const mostrarToast = buildMostrarToast(dispatchToast)
 
@@ -502,41 +699,35 @@ const useBienes = () => {
         }
     }
 
-    const cargarComprasEquipos = async (term = '', gen) => {
+    const cargarEquiposOC = async (gen) => {
         try {
-            let query = supabase
-                .from('compras_equipos')
-                .select('*, detalles:compras_equipos_detalles(*)')
-                .order('fecha_compra', { ascending: false })
-            if (term) {
-                query = query.or(
-                    `orden_compra.ilike.%${term}%,razon_social.ilike.%${term}%,ruc.ilike.%${term}%`
-                )
-            }
-            const { data, error } = await query
-            if (error) throw error
-            if (gen && gen !== loadGenRef.current) return
-            setComprasEquipos(data || [])
-        } catch (error) {
-            console.error('Error al cargar compras de equipos:', error.message)
-            mostrarToast(handleApiError(error, 'cargar compras de equipos'), 'error')
-        }
-    }
-
-    const cargarBienesSinOC = async (gen) => {
-        try {
-            const { data, error } = await supabase
+            let bienesQuery = supabase
                 .from('bienes')
                 .select('*')
-                .is('compra_equipo_detalle_id', null)
-                .is('compra_detalle_id', null)
-                .order('tipo_equipo', { ascending: true })
-            if (error) throw error
+                .not('tipo_equipo', 'is', null)
+            TIPOS_CONSUMIBLES.forEach(tipo => {
+                bienesQuery = bienesQuery.neq('tipo_equipo', tipo)
+            })
+            bienesQuery = bienesQuery.order('tipo_equipo', { ascending: true })
+
+            const [bienesRes, comprasRes] = await Promise.all([
+                bienesQuery,
+                supabase
+                    .from('compras_equipos')
+                    .select('*, detalles:compras_equipos_detalles(*)')
+                    .order('fecha_compra', { ascending: false })
+            ])
+            if (bienesRes.error) throw bienesRes.error
+            if (comprasRes.error) throw comprasRes.error
             if (gen && gen !== loadGenRef.current) return
-            setBienesSinOC(data || [])
+            setEquiposBienes((bienesRes.data || []).filter(esEquipoPatrimonial))
+            setComprasEquipos((comprasRes.data || []).map(compra => ({
+                ...compra,
+                detalles: (compra.detalles || []).filter(esEquipoPatrimonial)
+            })))
         } catch (error) {
-            console.error('Error al cargar bienes sin OC:', error.message)
-            mostrarToast(handleApiError(error, 'cargar bienes sin OC'), 'error')
+            console.error('Error al cargar equipos por O/C:', error.message)
+            mostrarToast(handleApiError(error, 'cargar equipos por O/C'), 'error')
         }
     }
 
@@ -554,7 +745,13 @@ const useBienes = () => {
                 .select('*, equipos:bienes!compra_equipo_detalle_id(*)')
                 .eq('compra_id', compra.id)
             if (error) throw error
-            setSelectedCompraEquipos(data || [])
+            const detalles = (data || [])
+                .filter(esEquipoPatrimonial)
+                .map(detalle => ({
+                    ...detalle,
+                    equipos: (detalle.equipos || []).filter(esEquipoPatrimonial)
+                }))
+            setSelectedCompraEquipos(detalles)
         } catch (error) {
             console.error('Error al cargar equipos:', error.message)
             mostrarToast(handleApiError(error, 'cargar equipos'), 'error')
@@ -582,7 +779,7 @@ const useBienes = () => {
                 }
             }
             await Promise.all([
-                cargarComprasEquipos(),
+                cargarEquiposOC(),
                 loadDetalleCompraEquipo(compraActualizada)
             ])
         } catch (error) {
@@ -697,7 +894,7 @@ const useBienes = () => {
             mostrarToast(`✅ ${totalCreados} equipo(s) agregados a O/C ${compraForm.orden_compra}`)
             loadStats(true).catch(err => console.warn('[useBienes]', err))
             cargarBienesPorCategoria(activeTab, true).catch(err => console.warn('[useBienes]', err))
-            cargarComprasEquipos(searchTerm).catch(err => console.warn('[useBienes]', err))
+            cargarEquiposOC().catch(err => console.warn('[useBienes]', err))
         } catch (error) {
             if (error.message === 'Validation failed') throw error
             mostrarToast(handleApiError(error, 'registrar compra de equipos'), 'error')
@@ -951,8 +1148,7 @@ const useBienes = () => {
         loadStats(true).catch(err => console.warn('[useBienes]', err))
         cargarBienesPorCategoria(activeTab, true).catch(err => console.warn('[useBienes]', err))
         if (activeTab === 'equipos') {
-            cargarComprasEquipos(searchTerm).catch(err => console.warn('[useBienes]', err))
-            cargarBienesSinOC().catch(err => console.warn('[useBienes]', err))
+            cargarEquiposOC().catch(err => console.warn('[useBienes]', err))
         }
 
         return { success: errors.length === 0, count: totalCreados, conOC, sinOC, codigosDuplicados, errors }
@@ -1133,35 +1329,24 @@ const useBienes = () => {
 
     const handleInputChange = (e) => {
         const { name, value } = e.target
+        const tipoCambiado = name === 'tipo_equipo' && value !== formData.tipo_equipo
         setFormData(prev => {
             const next = { ...prev, [name]: value }
             if (name === 'tipo_equipo' && prev.tipo_equipo !== value) {
-                if (!editMode) {
-                    next.serie = ''
-                    next.marca = ''
-                    next.marca_id = ''
-                    next.modelo = ''
-                    next.modelo_id = ''
-                }
-
                 const esTonerNuevo = TIPOS_CONSUMIBLES.includes(value)
                 const esTonerPrevio = TIPOS_CONSUMIBLES.includes(prev.tipo_equipo)
-
-                if (!editMode) {
-                    const aplicables = getCamposAplicables(value)
-                    Object.keys(next).forEach(k => {
-                        if (!aplicables.has(k) && !['tipo_equipo', 'serie', 'marca', 'modelo', 'marca_id', 'modelo_id', 'codigo_patrimonial', 'codigo_ti', 'anio_compra', 'orden_compra', 'valor_compra', 'estado', 'other'].includes(k)) {
-                            next[k] = ''
-                        }
-                    })
-                    if (esTonerNuevo) {
-                        next.condicion = 'Bueno'
-                        next.estado = 'Disponible'
-                    } else if (esTonerPrevio || !next.estado) {
-                        next.estado = 'Activo'
+                const aplicables = getCamposAplicables(value)
+                Object.keys(next).forEach(k => {
+                    if (!aplicables.has(k)) {
+                        next[k] = ''
                     }
-                } else if (esTonerNuevo || esTonerPrevio) {
-                    next.color = ''
+                })
+                next.tipo_equipo = value
+                if (esTonerNuevo) {
+                    next.condicion = 'Bueno'
+                    next.estado = 'Disponible'
+                } else if (esTonerPrevio || !next.estado) {
+                    next.estado = 'Activo'
                 }
             }
             if (name === 'marca_id') {
@@ -1178,11 +1363,14 @@ const useBienes = () => {
                 const clean = String(value).trim()
                 const match = marcas.find(m => m.nombre.toLowerCase() === clean.toLowerCase())
                 const prevClean = String(prev.marca || '').trim()
+                const marcaCambio = clean.toLowerCase() !== prevClean.toLowerCase()
                 if (match) {
                     next.marca_id = String(match.id)
-                    next.modelo_id = ''
-                    next.modelo = ''
-                } else if (clean !== prevClean) {
+                    if (marcaCambio) {
+                        next.modelo_id = ''
+                        next.modelo = ''
+                    }
+                } else if (marcaCambio) {
                     next.marca_id = ''
                     next.modelo_id = ''
                     next.modelo = ''
@@ -1221,71 +1409,103 @@ const useBienes = () => {
             }
         }
 
-    if (name === 'tipo_equipo') {
-        if (!editMode) {
-            setModelosFiltrados([])
+        if (tipoCambiado) {
+            agenteSolicitudRef.current += 1
+            setConflictoDuplicado(null)
+            setConflictosInline(CONFLICTOS_VACIOS)
+            const deteccionCompatible = Boolean(deteccion) && (
+                (deteccion.origen === 'equipo' && esTipoComputo(value)) ||
+                (deteccion.origen === 'monitor' && value === 'Monitor')
+            )
+            if (!deteccionCompatible) {
+                setMonitoresDetectados([])
+                setMonitorSeleccionadoIndex(null)
+                setDeteccion(null)
+                setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
+            }
         }
-        setMonitoresDetectados([])
-        setMonitorSeleccionadoIndex(null)
-        setDeteccion(null)
-        setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
-        setConflictoDuplicado(null)
-    }
     }
 
     const aplicarDatosEquipo = (datos) => {
-        const marcaDetectada = datos.marca || ''
-        const match = marcas.find(m => m.nombre.toLowerCase() === marcaDetectada.toLowerCase())
+        const marcaDetectada = String(datos.marca || '').trim()
+        const modeloDetectado = String(datos.modelo || '').trim()
+        const match = marcaDetectada ? marcas.find(m => m.nombre.toLowerCase() === marcaDetectada.toLowerCase()) : null
         const marcaId = match ? match.id : ''
-        const modeloDetectado = datos.modelo || ''
         let modeloId = ''
-        if (match) {
+        if (match && modeloDetectado) {
             const modeloMatch = modelos.find(
                 m => m.marca_id === match.id && m.nombre.toLowerCase() === modeloDetectado.toLowerCase()
             )
             if (modeloMatch) modeloId = modeloMatch.id
         }
 
-        setFormData(prev => ({
-            ...prev,
-            marca: marcaDetectada,
-            marca_id: marcaId,
-            modelo: modeloDetectado,
-            modelo_id: modeloId,
-            serie: datos.serie || '',
-            procesador: datos.procesador || '',
-            ram: datos.ram || '',
-            almacenamiento: datos.almacenamiento || '',
-            tipo_almacenamiento: datos.tipo_almacenamiento || '',
-            sistema_operativo: datos.sistema_operativo || '',
-            direccion_mac: datos.direccion_mac || ''
-        }))
-        setModelosFiltrados(match ? modelos.filter(m => m.marca_id === match.id) : [])
+        setFormData(prev => {
+            const next = { ...prev }
+            const asignar = (campo, valor) => {
+                if (String(valor ?? '').trim()) next[campo] = valor
+            }
+            if (marcaDetectada) {
+                const marcaCambio = marcaDetectada.toLowerCase() !== String(prev.marca || '').trim().toLowerCase()
+                next.marca = marcaDetectada
+                next.marca_id = marcaId
+                if (marcaCambio && !modeloDetectado) {
+                    next.modelo = ''
+                    next.modelo_id = ''
+                }
+            }
+            if (modeloDetectado) {
+                next.modelo = modeloDetectado
+                next.modelo_id = modeloId
+            }
+            asignar('serie', datos.serie)
+            asignar('procesador', datos.procesador)
+            asignar('ram', datos.ram)
+            asignar('almacenamiento', datos.almacenamiento)
+            asignar('tipo_almacenamiento', datos.tipo_almacenamiento)
+            asignar('sistema_operativo', datos.sistema_operativo)
+            asignar('direccion_mac', datos.direccion_mac)
+            return next
+        })
+        if (marcaDetectada) {
+            setModelosFiltrados(match ? modelos.filter(m => m.marca_id === match.id) : [])
+        }
     }
 
     const aplicarDatosMonitor = (datos) => {
-        const marcaDetectada = datos.marca || ''
-        const match = marcas.find(m => m.nombre.toLowerCase() === marcaDetectada.toLowerCase())
+        const marcaDetectada = String(datos.marca || '').trim()
+        const modeloDetectado = String(datos.modelo || '').trim()
+        const match = marcaDetectada ? marcas.find(m => m.nombre.toLowerCase() === marcaDetectada.toLowerCase()) : null
         const marcaId = match ? match.id : ''
-        const modeloDetectado = datos.modelo || ''
         let modeloId = ''
-        if (match) {
+        if (match && modeloDetectado) {
             const modeloMatch = modelos.find(
                 m => m.marca_id === match.id && m.nombre.toLowerCase() === modeloDetectado.toLowerCase()
             )
             if (modeloMatch) modeloId = modeloMatch.id
         }
 
-        setFormData(prev => ({
-            ...prev,
-            marca: marcaDetectada,
-            marca_id: marcaId,
-            modelo: modeloDetectado,
-            modelo_id: modeloId,
-            serie: datos.serie || '',
-            tamano_pantalla: datos.tamano_pantalla || ''
-        }))
-        setModelosFiltrados(match ? modelos.filter(m => m.marca_id === match.id) : [])
+        setFormData(prev => {
+            const next = { ...prev }
+            if (marcaDetectada) {
+                const marcaCambio = marcaDetectada.toLowerCase() !== String(prev.marca || '').trim().toLowerCase()
+                next.marca = marcaDetectada
+                next.marca_id = marcaId
+                if (marcaCambio && !modeloDetectado) {
+                    next.modelo = ''
+                    next.modelo_id = ''
+                }
+            }
+            if (modeloDetectado) {
+                next.modelo = modeloDetectado
+                next.modelo_id = modeloId
+            }
+            if (String(datos.serie ?? '').trim()) next.serie = datos.serie
+            if (String(datos.tamano_pantalla ?? '').trim()) next.tamano_pantalla = datos.tamano_pantalla
+            return next
+        })
+        if (marcaDetectada) {
+            setModelosFiltrados(match ? modelos.filter(m => m.marca_id === match.id) : [])
+        }
     }
 
     const procesarDeteccionEquipo = (raw) => {
@@ -1321,7 +1541,14 @@ const useBienes = () => {
         }
 
         aplicarDatosEquipo(datos)
-        setDeteccion({ origen: 'equipo', datos, fecha: new Date().toISOString() })
+        setDeteccion({
+            origen: 'equipo',
+            datos,
+            campos: camposDetectadosEquipo(datos),
+            resumen: resumenEquipoDetectado(datos, 'equipo'),
+            fecha: new Date().toISOString()
+        })
+        setAgenteDisponible(true)
         setAgenteEstado({
             fase: 'success',
             mensaje: 'Datos del equipo obtenidos con el agente.',
@@ -1371,10 +1598,13 @@ const useBienes = () => {
         setDeteccion({
             origen: 'monitor',
             datos: monitores[0],
+            campos: camposDetectadosMonitor(monitores[0]),
+            resumen: resumenEquipoDetectado(monitores[0], 'monitor'),
             fecha: new Date().toISOString(),
             indice: 0,
             total: monitores.length
         })
+        setAgenteDisponible(true)
         setAgenteEstado({
             fase: 'success',
             mensaje: monitores.length > 1
@@ -1389,14 +1619,15 @@ const useBienes = () => {
     const obtenerDatosConAgente = async () => {
         const tipo = formData.tipo_equipo
         if (!esTipoAsistido(tipo)) return
+        const solicitud = ++agenteSolicitudRef.current
 
-        setDeteccion(null)
-        setMonitoresDetectados([])
-        setMonitorSeleccionadoIndex(null)
+        setConflictoDuplicado(null)
         setAgenteEstado({ fase: 'checking', mensaje: 'Comprobando conexión con el agente...', advertencia: '' })
 
         const ping = await fetchAgentito('/api/ping', 4000)
+        if (solicitud !== agenteSolicitudRef.current) return
         if (!ping) {
+            setAgenteDisponible(false)
             setAgenteEstado({
                 fase: 'unavailable',
                 mensaje: 'No se pudo conectar con el agente. Verifica que agentito.exe esté ejecutándose en este equipo o continúa con el registro manual.',
@@ -1404,6 +1635,7 @@ const useBienes = () => {
             })
             return
         }
+        setAgenteDisponible(true)
 
         setAgenteEstado({
             fase: 'loading',
@@ -1416,6 +1648,7 @@ const useBienes = () => {
         try {
             const endpoint = tipo === 'Monitor' ? '/api/monitor' : '/api/info'
             const res = await fetchAgentito(endpoint, 30000)
+            if (solicitud !== agenteSolicitudRef.current) return
             if (!res) {
                 setAgenteEstado({
                     fase: 'unavailable',
@@ -1428,6 +1661,7 @@ const useBienes = () => {
             try {
                 raw = await res.json()
             } catch {
+                if (solicitud !== agenteSolicitudRef.current) return
                 setAgenteEstado({
                     fase: 'error',
                     mensaje: 'El agente respondió con datos inválidos. Intenta nuevamente o usa el registro manual.',
@@ -1435,12 +1669,14 @@ const useBienes = () => {
                 })
                 return
             }
+            if (solicitud !== agenteSolicitudRef.current) return
             if (tipo === 'Monitor') {
                 procesarDeteccionMonitores(raw)
             } else {
                 procesarDeteccionEquipo(raw)
             }
         } catch (error) {
+            if (solicitud !== agenteSolicitudRef.current) return
             console.warn('[useBienes] Error consultando agente:', error)
             setAgenteEstado({
                 fase: 'error',
@@ -1458,6 +1694,8 @@ const useBienes = () => {
         setDeteccion({
             origen: 'monitor',
             datos: monitor,
+            campos: camposDetectadosMonitor(monitor),
+            resumen: resumenEquipoDetectado(monitor, 'monitor'),
             fecha: new Date().toISOString(),
             indice: index,
             total: monitoresDetectados.length
@@ -1466,13 +1704,31 @@ const useBienes = () => {
 
     const aplicarDeteccionPendiente = () => {
         if (!deteccionPendiente) return
+        const datos = deteccionPendiente.datos || {}
         if (deteccionPendiente.origen === 'monitor') {
-            aplicarDatosMonitor(deteccionPendiente.datos)
+            aplicarDatosMonitor(datos)
         } else {
-            aplicarDatosEquipo(deteccionPendiente.datos)
+            aplicarDatosEquipo(datos)
         }
+        setDeteccion({
+            ...deteccionPendiente,
+            campos: deteccionPendiente.campos || (deteccionPendiente.origen === 'monitor'
+                ? camposDetectadosMonitor(datos)
+                : camposDetectadosEquipo(datos)),
+            resumen: deteccionPendiente.resumen || resumenEquipoDetectado(datos, deteccionPendiente.origen),
+            fecha: deteccionPendiente.fecha || new Date().toISOString()
+        })
         setDeteccionPendiente(null)
         mostrarToast('Datos detectados aplicados. Revisa y guarda los cambios.', 'success')
+    }
+
+    const limpiarDeteccion = () => {
+        agenteSolicitudRef.current += 1
+        setMonitoresDetectados([])
+        setMonitorSeleccionadoIndex(null)
+        setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
+        setDeteccion(null)
+        setConflictoDuplicado(null)
     }
 
     function normalizeName(str) {
@@ -1601,8 +1857,7 @@ const useBienes = () => {
             cargarCompras('', gen).catch(err => console.warn('[useBienes]', err))
         } else if (destino.tab === 'equipos') {
             setBienes([])
-            cargarComprasEquipos('', gen).catch(err => console.warn('[useBienes]', err))
-            cargarBienesSinOC(gen).catch(err => console.warn('[useBienes]', err))
+            cargarEquiposOC(gen).catch(err => console.warn('[useBienes]', err))
         } else {
             cargarBienesPorCategoria(destino.tab, true, gen).catch(err => console.warn('[useBienes]', err))
         }
@@ -1610,11 +1865,14 @@ const useBienes = () => {
     }
 
     const limpiarEstadoAgente = () => {
+        agenteSolicitudRef.current += 1
         setMonitoresDetectados([])
         setMonitorSeleccionadoIndex(null)
         setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
+        setAgenteDisponible(null)
         setDeteccion(null)
         setConflictoDuplicado(null)
+        setConflictosInline(CONFLICTOS_VACIOS)
         setDeteccionPendiente(null)
     }
 
@@ -1666,118 +1924,6 @@ const useBienes = () => {
         setContextoRegistro(contexto)
         setFormData(base)
         setOpenDrawer(true)
-    }
-
-    const buscarConflictos = async (datos, excludeId) => {
-        const duros = []
-        const blandos = []
-        const asociacion = []
-        const existentesVistos = new Map()
-
-        const serie = String(datos.serie || '').trim()
-        const patrimonio = String(datos.codigo_patrimonial || '').trim()
-        const codigoTi = String(datos.codigo_ti || '').trim()
-        const macNormalizada = normalizarMac(datos.direccion_mac)
-        const macValida = macNormalizada.length === 12
-
-        const consultas = []
-        consultas.push(
-            serie && !/^SIN-SERIE-/i.test(serie)
-                ? (() => {
-                    let q = supabase.from('bienes').select('*').eq('serie', serie)
-                    if (excludeId) q = q.neq('id', excludeId)
-                    return q
-                })()
-                : Promise.resolve({ data: [], error: null })
-        )
-        consultas.push(
-            patrimonio
-                ? (() => {
-                    let q = supabase.from('bienes').select('*').eq('codigo_patrimonial', patrimonio)
-                    if (excludeId) q = q.neq('id', excludeId)
-                    return q
-                })()
-                : Promise.resolve({ data: [], error: null })
-        )
-        consultas.push(
-            macValida
-                ? supabase.from('bienes').select('*').not('direccion_mac', 'is', null)
-                : Promise.resolve({ data: [], error: null })
-        )
-        consultas.push(
-            codigoTi
-                ? (() => {
-                    let q = supabase.from('bienes').select('*').eq('codigo_ti', codigoTi)
-                    if (excludeId) q = q.neq('id', excludeId)
-                    return q
-                })()
-                : Promise.resolve({ data: [], error: null })
-        )
-
-        const [serieRes, patrimonioRes, macRes, codigoTiRes] = await Promise.all(consultas)
-        if (serieRes.error) throw serieRes.error
-        if (patrimonioRes.error) throw patrimonioRes.error
-        if (macRes.error) throw macRes.error
-        if (codigoTiRes.error) throw codigoTiRes.error
-
-        const registrarExistente = (bien) => {
-            if (bien && !existentesVistos.has(bien.id)) existentesVistos.set(bien.id, bien)
-        }
-
-        ;(serieRes.data || []).forEach(existente => {
-            registrarExistente(existente)
-            duros.push({
-                campo: 'serie',
-                etiqueta: 'Número de serie',
-                valor: serie,
-                mensaje: 'Ya existe un bien registrado con este número de serie.',
-                existente
-            })
-        })
-
-        ;(patrimonioRes.data || []).forEach(existente => {
-            registrarExistente(existente)
-            duros.push({
-                campo: 'codigo_patrimonial',
-                etiqueta: 'Código patrimonial',
-                valor: patrimonio,
-                mensaje: 'Ya existe un bien registrado con este código patrimonial.',
-                existente
-            })
-        })
-
-        ;(macRes.data || []).forEach(existente => {
-            if (!macValida || normalizarMac(existente.direccion_mac) !== macNormalizada) return
-            registrarExistente(existente)
-            blandos.push({
-                campo: 'direccion_mac',
-                etiqueta: 'Dirección MAC',
-                valor: String(datos.direccion_mac || '').trim(),
-                mensaje: 'Otro bien ya tiene registrada esta dirección MAC. Puede ser la misma máquina con otro registro.',
-                existente
-            })
-        })
-
-        ;(codigoTiRes.data || []).forEach(existente => {
-            registrarExistente(existente)
-            if (existente.tipo_equipo === datos.tipo_equipo) {
-                blandos.push({
-                    campo: 'codigo_ti',
-                    etiqueta: 'Código TI',
-                    valor: codigoTi,
-                    mensaje: `Ya existe un bien de tipo ${datos.tipo_equipo} en la estación ${codigoTi}.`,
-                    existente
-                })
-            } else {
-                asociacion.push({
-                    codigoTi,
-                    existente,
-                    mensaje: `Se asociará a la estación ${codigoTi} (ya contiene ${existente.tipo_equipo}).`
-                })
-            }
-        })
-
-        return { duros, blandos, asociacion }
     }
 
     const handleSubmit = async (opciones = {}) => {
@@ -1842,7 +1988,15 @@ const useBienes = () => {
             })
             sanitized.marca_id = marcaId
             sanitized.modelo_id = modeloId
-            sanitized.serie = serie
+            sanitized.serie = String(serie || '').trim().slice(0, 50)
+            if (typeof sanitized.marca === 'string') sanitized.marca = sanitized.marca.trim().slice(0, 50)
+            if (typeof sanitized.modelo === 'string') sanitized.modelo = sanitized.modelo.trim().slice(0, 50)
+            if (typeof sanitized.color === 'string') sanitized.color = sanitized.color.trim().slice(0, 30)
+            if (typeof sanitized.codigo_patrimonial === 'string') sanitized.codigo_patrimonial = sanitized.codigo_patrimonial.trim().slice(0, 20)
+            if (typeof sanitized.codigo_ti === 'string') sanitized.codigo_ti = sanitized.codigo_ti.trim().slice(0, 50)
+            if (typeof sanitized.direccion_mac === 'string' && sanitized.direccion_mac.trim()) {
+                sanitized.direccion_mac = formatearMac(sanitized.direccion_mac)
+            }
             const nullableFields = ['fecha_vencimiento', 'valor_compra', 'rendimiento', 'anio_compra', 'codigo_ti', 'color', 'codigo_patrimonial',
                 'procesador', 'ram', 'almacenamiento', 'tipo_almacenamiento', 'sistema_operativo', 'direccion_mac', 'tamano_pantalla',
                 'ubicacion_almacen', 'proveedor', 'lote', 'other']
@@ -1990,8 +2144,7 @@ const useBienes = () => {
             if (activeTab === 'consumibles') {
                 cargarCompras(debouncedSearch, gen).catch(err => console.warn('[useBienes]', err))
             } else if (activeTab === 'equipos') {
-                cargarComprasEquipos(debouncedSearch, gen).catch(err => console.warn('[useBienes]', err))
-                cargarBienesSinOC(gen).catch(err => console.warn('[useBienes]', err))
+                cargarEquiposOC(gen).catch(err => console.warn('[useBienes]', err))
             }
         } catch (error) {
             const esDuplicado = error?.code === '23505' || /duplicate key|already exists/i.test(String(error?.message || ''))
@@ -2013,6 +2166,7 @@ const useBienes = () => {
     }
 
     const handleEdit = async (bien, opciones = {}) => {
+        agenteSolicitudRef.current += 1
         setEditMode(true)
         setContextoRegistro(null)
         setSelectedBien(bien)
@@ -2021,6 +2175,7 @@ const useBienes = () => {
         setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
         setDeteccion(null)
         setConflictoDuplicado(null)
+        setConflictosInline(CONFLICTOS_VACIOS)
         setDeteccionPendiente(opciones.deteccionPendiente || null)
 
         let resolvedMarcaId = bien.marca_id || ''
@@ -2154,8 +2309,7 @@ const useBienes = () => {
             if (activeTab === 'consumibles') {
                 cargarCompras(debouncedSearch).catch(err => console.warn('[useBienes]', err))
             } else if (activeTab === 'equipos') {
-                cargarComprasEquipos(debouncedSearch).catch(err => console.warn('[useBienes]', err))
-                cargarBienesSinOC().catch(err => console.warn('[useBienes]', err))
+                cargarEquiposOC().catch(err => console.warn('[useBienes]', err))
             }
         } catch (error) {
             mostrarToast(handleApiError(error, 'eliminar bien'), 'error')
@@ -2247,6 +2401,14 @@ const useBienes = () => {
                 }
             }
 
+            if (tipo === 'equipos' && bienIds.length > 0) {
+                const { error: errorLimpiarOC } = await supabase
+                    .from('bienes')
+                    .update({ orden_compra: null })
+                    .in('id', bienIds)
+                if (errorLimpiarOC) throw errorLimpiarOC
+            }
+
             const { error } = await supabase
                 .from(deleteTable)
                 .delete()
@@ -2260,8 +2422,7 @@ const useBienes = () => {
             if (tipo === 'toners') {
                 cargarCompras(debouncedSearch).catch(err => console.warn('[useBienes]', err))
             } else {
-                cargarComprasEquipos(debouncedSearch).catch(err => console.warn('[useBienes]', err))
-                cargarBienesSinOC().catch(err => console.warn('[useBienes]', err))
+                cargarEquiposOC().catch(err => console.warn('[useBienes]', err))
             }
         } catch (error) {
             mostrarToast(handleApiError(error, 'eliminar orden de compra'), 'error')
@@ -2271,6 +2432,7 @@ const useBienes = () => {
     }
 
     const resetForm = () => {
+        agenteSolicitudRef.current += 1
         setEditMode(false)
         setSelectedBien(null)
         setContextoRegistro(null)
@@ -2278,8 +2440,10 @@ const useBienes = () => {
         setMonitoresDetectados([])
         setMonitorSeleccionadoIndex(null)
         setAgenteEstado({ fase: 'idle', mensaje: '', advertencia: '' })
+        setAgenteDisponible(null)
         setDeteccion(null)
         setConflictoDuplicado(null)
+        setConflictosInline(CONFLICTOS_VACIOS)
         setDeteccionPendiente(null)
         setSerieError('')
         setFormData({ ...emptyForm })
@@ -2418,7 +2582,7 @@ const useBienes = () => {
         subFiltroTipo, setSubFiltroTipo,
         vistaResetKey,
         currentPage, setCurrentPage, totalPages, PAGE_SIZE,
-        cargarBienes: cargarBienesPorCategoria, cargarCompras, cargarComprasEquipos, cargarBienesSinOC, cargarCatalogo, loadStats,
+        cargarBienes: cargarBienesPorCategoria, cargarCompras, cargarEquiposOC, cargarCatalogo, loadStats,
         handleAddMoreToCompra, handleCompraClick, handleBatchUpdate,
         handleRegistrarCompra,
         comprasEquipos,
@@ -2428,7 +2592,7 @@ const useBienes = () => {
         selectedCompraEquipos, setSelectedCompraEquipos,
         prefillCompraEquipoId, setPrefillCompraEquipoId,
         openImportarExcelDrawer, setOpenImportarExcelDrawer,
-        bienesSinOC,
+        bienesSinOC, equiposPorOC, resumenSinOC, debouncedSearch,
         handleCompraEquipoClick, handleAddMoreToCompraEquipo, handleBatchUpdateEquipo,
         handleRegistrarCompraEquipo,
         handleImportarExcelBienes,
@@ -2437,10 +2601,12 @@ const useBienes = () => {
         handleEliminarOC, confirmEliminarOC,
         deleteOCTarget, setDeleteOCTarget,
         ocBloqueoInfo, setOcBloqueoInfo,
-        agenteEstado, obtenerDatosConAgente,
+        agenteEstado, agenteDisponible, obtenerDatosConAgente, limpiarDeteccion,
         deteccion,
         monitoresDetectados, monitorSeleccionadoIndex, seleccionarMonitor,
         conflictoDuplicado, cerrarConflictoDuplicado, continuarConDuplicado, actualizarExistente,
+        conflictosInline,
+        modoOrigen, camposEditados, camposDetectados, metadatosOrigen,
         deteccionPendiente, aplicarDeteccionPendiente,
         resetForm,
         exportando, exportarAExcel,

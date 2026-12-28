@@ -1,13 +1,34 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Combobox, Option, OptionGroup } from '@fluentui/react-components'
 import { GRUPOS_TIPOS, getTipoLabel, normalizeTexto } from '../../lib/bienesTipos'
 
-const ComboboxTipoBien = ({ value, onChange, placeholder = 'Buscar tipo de bien...', disabled = false }) => {
+const POSICIONAMIENTO_TIPO = {
+    position: 'below',
+    align: 'start',
+    fallbackPositions: ['above'],
+    autoSize: 'height',
+    matchTargetSize: 'width',
+    offset: { crossAxis: 0, mainAxis: 2 }
+}
+
+const ComboboxTipoBien = ({
+    value,
+    onChange,
+    onCloseWithoutValue,
+    onInteraction,
+    placeholder = 'Buscar tipo de bien...',
+    disabled = false
+}) => {
     const [open, setOpen] = useState(false)
-    const [query, setQuery] = useState('')
+    const [inputText, setInputText] = useState('')
+    const [hasTyped, setHasTyped] = useState(false)
+    const inputRef = useRef(null)
+    const selectionMadeRef = useRef(false)
 
     const selectedLabel = value ? getTipoLabel(value) : ''
-    const term = normalizeTexto(query)
+    const displayValue = open && hasTyped ? inputText : selectedLabel
+    const term = normalizeTexto(open && hasTyped ? inputText : '')
+
     const gruposFiltrados = GRUPOS_TIPOS
         .map(grupo => ({
             ...grupo,
@@ -19,29 +40,64 @@ const ComboboxTipoBien = ({ value, onChange, placeholder = 'Buscar tipo de bien.
         }))
         .filter(grupo => grupo.options.length > 0)
 
+    const handleOpenChange = (event, data) => {
+        if (data.open) {
+            selectionMadeRef.current = false
+            setOpen(true)
+            setHasTyped(false)
+            setInputText('')
+            onInteraction?.()
+            if (event?.type === 'click' || event?.type === 'mousedown') {
+                requestAnimationFrame(() => {
+                    inputRef.current?.focus()
+                    inputRef.current?.select()
+                })
+            }
+            return
+        }
+
+        const hadSelection = selectionMadeRef.current
+        selectionMadeRef.current = false
+        setOpen(false)
+        setHasTyped(false)
+        setInputText('')
+
+        if (!hadSelection && !value) {
+            onCloseWithoutValue?.(event)
+        }
+    }
+
+    const handleInputChange = (e) => {
+        const nextValue = e.target.value
+        setHasTyped(true)
+        setInputText(nextValue)
+        onInteraction?.()
+    }
+
+    const handleOptionSelect = (_, data) => {
+        if (!data.optionValue) return
+        selectionMadeRef.current = true
+        onInteraction?.()
+        onChange?.(data.optionValue)
+        setOpen(false)
+        setHasTyped(false)
+        setInputText('')
+    }
+
     return (
         <Combobox
+            ref={inputRef}
             open={open}
-            onOpenChange={(_, data) => {
-                setOpen(data.open)
-                if (data.open) {
-                    setQuery('')
-                } else {
-                    setQuery('')
-                }
-            }}
-            value={open ? query : selectedLabel}
-            onChange={(e) => setQuery(e.target.value)}
-            onOptionSelect={(_, data) => {
-                if (data.optionValue) {
-                    onChange(data.optionValue)
-                }
-                setOpen(false)
-                setQuery('')
-            }}
+            onOpenChange={handleOpenChange}
+            value={displayValue}
+            onChange={handleInputChange}
+            onOptionSelect={handleOptionSelect}
             placeholder={placeholder}
             disabled={disabled}
             autoComplete="off"
+            aria-required="true"
+            positioning={POSICIONAMIENTO_TIPO}
+            listbox={{ className: 'combobox-tipo-bien__listbox' }}
             style={{ width: '100%' }}
         >
             {gruposFiltrados.map(grupo => (

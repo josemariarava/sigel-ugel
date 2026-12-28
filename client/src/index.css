@@ -49,6 +49,68 @@
 .animation-delay-2000 { animation-delay: 2s; }
 .animation-delay-4000 { animation-delay: 4s; }
 
+.combobox-tipo-bien__listbox {
+    max-height: 280px !important;
+    max-width: min(460px, calc(100vw - 24px)) !important;
+    overflow-y: auto !important;
+    padding: 4px !important;
+}
+
+.combobox-tipo-bien__listbox .fui-OptionGroup {
+    row-gap: 2px;
+}
+
+.combobox-tipo-bien__listbox .fui-OptionGroup:not(:last-child)::after {
+    padding-bottom: 4px;
+    margin: 0 -4px 2px;
+}
+
+.combobox-tipo-bien__listbox .fui-OptionGroup__label {
+    padding: 4px 8px 2px;
+    font-size: 11px;
+    line-height: 16px;
+}
+
+.combobox-tipo-bien__listbox .fui-Option {
+    min-height: 28px;
+    padding: 4px 8px;
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.dialogo-salida__acciones {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.dialogo-salida__acciones .dialogo-salida__descartar {
+    color: #dc2626;
+}
+
+.dialogo-salida__acciones .dialogo-salida__descartar:hover {
+    background-color: #fef2f2 !important;
+    color: #b91c1c !important;
+}
+
+.dialogo-salida__acciones .dialogo-salida__descartar:active {
+    background-color: #fee2e2 !important;
+    color: #991b1b !important;
+}
+
+@media (max-width: 379.98px) {
+    .dialogo-salida__acciones {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .dialogo-salida__acciones > button {
+        width: 100%;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .animate-fadeIn,
     .animate-float,
