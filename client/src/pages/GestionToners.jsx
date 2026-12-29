@@ -26,6 +26,7 @@ import {
 
 import { useState } from 'react'
 import { useGestionToners } from '../hooks/useGestionToners'
+import { formatearCodigoOC } from '../lib/ordenCompra'
 import DrawerAsignacionToners from '../components/gestionToners/DrawerAsignacionToners'
 import ModalTerminar from '../components/gestionToners/ModalTerminar'
 import DrawerDetallesToners from '../components/gestionToners/DrawerDetallesToners'
@@ -163,7 +164,7 @@ const GestionToners = () => {
                                                         </span>
                                                         {asig.toner?.compra_detalle?.compra && (
                                                             <div className='text-[10px] text-gray-400 mt-0.5'>
-                                                                O/C: {asig.toner.compra_detalle.compra.orden_compra}
+                                                                {formatearCodigoOC(asig.toner.compra_detalle.compra.orden_compra)}
                                                                 {asig.toner.compra_detalle.compra.proveedor && ' | ' + asig.toner.compra_detalle.compra.proveedor}
                                                             </div>
                                                         )}

@@ -1,151 +1,229 @@
-import { CartRegular, InfoRegular, DeleteRegular } from '@fluentui/react-icons'
-import { Button, Card, Badge } from '@fluentui/react-components'
+import { useState } from 'react'
+import { CartRegular, InfoRegular, DeleteRegular, PersonRegular, MoreVerticalRegular } from '@fluentui/react-icons'
+import {
+    Button,
+    Card,
+    Badge,
+    Menu,
+    MenuTrigger,
+    MenuPopover,
+    MenuList,
+    MenuItem
+} from '@fluentui/react-components'
+import { formatearCodigoOC } from '../../lib/ordenCompra'
+import { getEstadoStock, normalizarNombreAsignado } from '../../lib/consumiblesOC'
 
-const StockBadge = ({ disponibles, asignados = 0, agotados = 0, total }) => {
-    if (total === 0) return null
-    if (disponibles > 0) {
-        const pct = disponibles / total
-        if (pct <= 0.25) return <Badge appearance="tint" color="warning" size="small">Crítico</Badge>
-        if (pct <= 0.5) return <Badge appearance="tint" color="important" size="small">Bajo</Badge>
-        return <Badge appearance="tint" color="success" size="small">Stock</Badge>
+const MAX_ITEMS_VISIBLES = 3
+
+const TonersPorOC = ({
+    compras,
+    tonerCountsByDetalle = {},
+    onCompraClick,
+    onAgregarMas,
+    onEliminarOC
+}) => {
+    const [comprasExpandidas, setComprasExpandidas] = useState(() => new Set())
+
+    const toggleExpandida = (compraId) => {
+        setComprasExpandidas(prev => {
+            const siguiente = new Set(prev)
+            if (siguiente.has(compraId)) siguiente.delete(compraId)
+            else siguiente.add(compraId)
+            return siguiente
+        })
     }
-    if (asignados > 0 && agotados === 0) return <Badge appearance="tint" color="warning" size="small">Todos en uso</Badge>
-    return <Badge appearance="tint" color="danger" size="small">Sin stock</Badge>
-}
 
-const TonersPorOC = ({ compras, tonerCountsByDetalle = {}, onCompraClick, onAgregarMas, onEliminarOC }) => {
     if (compras.length === 0) {
         return (
-            <Card className="!p-8">
-                <div className="text-center text-gray-500">
-                    <CartRegular className="text-2xl mb-2 opacity-30" />
-                    <p className="text-sm font-medium">No hay compras de tóneres registradas</p>
-                    <p className="text-xs mt-1">Usa "Registrar Compra Tóneres" para crear una orden de compra</p>
-                </div>
-            </Card>
+            <div className="rounded-lg border border-gray-200 bg-gray-50/60 px-4 py-3 text-sm text-gray-500">
+                No hay consumibles con Orden de Compra para este subtipo.
+            </div>
         )
     }
 
     return (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 items-start gap-3">
             {compras.map((compra) => {
-                const totalRecibido = compra.detalles?.reduce((s, d) => s + (d.cantidad_recibida || 0), 0) || 0
-                const totalBienes = compra.detalles?.reduce((s, d) => s + (tonerCountsByDetalle[d.id]?.total || 0), 0) || 0
-                const totalDisp = compra.detalles?.reduce((s, d) => s + (tonerCountsByDetalle[d.id]?.activos || 0), 0) || 0
+                const detalles = compra.detalles || []
+                const expandida = comprasExpandidas.has(compra.id)
+                const detallesVisibles = expandida ? detalles : detalles.slice(0, MAX_ITEMS_VISIBLES)
+                const itemsRestantes = Math.max(detalles.length - MAX_ITEMS_VISIBLES, 0)
+
+                const totalUnidades = compra.totalUnidades
+                    ?? (detalles.reduce((s, d) => s + (tonerCountsByDetalle[d.id]?.total || 0), 0) || 0)
+                const totalDisponibles = compra.totalDisponibles
+                    ?? (detalles.reduce((s, d) => s + (tonerCountsByDetalle[d.id]?.disponibles ?? tonerCountsByDetalle[d.id]?.activos ?? 0), 0) || 0)
+                const estadoOC = compra.estadoOC || null
+                const asignadosA = compra.asignadosA || []
+                const observaciones = String(compra.observaciones ?? '').trim()
+                const nombresAsignadosNorm = new Set(asignadosA.map(normalizarNombreAsignado))
+                const observacionesVisibles = observaciones && !nombresAsignadosNorm.has(normalizarNombreAsignado(observaciones))
+                    ? observaciones
+                    : ''
 
                 return (
                     <Card
                         key={compra.id}
-                        className="!p-0 cursor-pointer hover:shadow-lg transition-shadow group"
+                        className="self-start w-full min-w-0 !p-0 cursor-pointer hover:shadow-lg transition-shadow"
                         onClick={() => onCompraClick(compra)}
                     >
                         <div className="p-2.5">
-                            <div className="flex items-start justify-between mb-2">
-                                <div className="flex items-start gap-2">
+                            <div className="flex items-start justify-between mb-2 gap-2 min-w-0">
+                                <div className="flex items-start gap-2 min-w-0">
                                     <div className="w-1 bg-gray-300 rounded-full shrink-0 mt-0.5" style={{ height: '1.75rem' }} />
-                                    <div>
-                                        <h3 className="text-sm font-semibold text-gray-900">
-                                            O/C {compra.orden_compra}
+                                    <div className="min-w-0">
+                                        <h3 className="text-sm font-semibold text-gray-900 truncate">
+                                            {formatearCodigoOC(compra.orden_compra)}
                                         </h3>
-                                        <p className="text-[11px] text-gray-500 mt-0.5">
+                                        <p className="text-[11px] text-gray-500 mt-0.5 truncate">
                                             {compra.proveedor || 'Sin proveedor'} · {compra.fecha_compra
                                                 ? new Date(compra.fecha_compra + 'T00:00:00').toLocaleDateString('es-PE')
-                                                : '-'}
+                                                : 'Sin fecha'}
                                         </p>
                                     </div>
                                 </div>
-                                <Badge appearance="tint" color="neutral" size="small">
-                                    {totalRecibido} unidades
-                                </Badge>
+                                {estadoOC && (
+                                    <Badge appearance="tint" color={estadoOC.color} size="small" className="shrink-0">
+                                        {estadoOC.label}
+                                    </Badge>
+                                )}
                             </div>
 
-                            {totalBienes > 0 && (
-                                <div className="flex items-center gap-2 mb-2">
-                                    <div className="flex-1 h-1.5 bg-gray-200 rounded-full overflow-hidden max-w-[200px]">
-                                        <div
-                                            className="h-full bg-emerald-500 rounded-full transition-all"
-                                            style={{ width: `${(totalDisp / totalBienes) * 100}%` }}
-                                        />
+                            <div className="space-y-1.5 mb-2 min-w-0">
+                                {asignadosA.length > 0 && (
+                                    <div className="flex items-start gap-1.5 text-xs text-gray-600 min-w-0">
+                                        <PersonRegular className="mt-0.5 shrink-0 text-gray-400" style={{ fontSize: 14 }} />
+                                        <span className="truncate" title={asignadosA.join(' · ')}>
+                                            <span className="font-medium text-gray-600">Asignado a:</span>{' '}
+                                            {asignadosA.length <= 2
+                                                ? asignadosA.join(' · ')
+                                                : `${asignadosA.slice(0, 2).join(' · ')} +${asignadosA.length - 2}`}
+                                        </span>
                                     </div>
-                                    <span className="text-xs text-gray-500 font-mono whitespace-nowrap">
-                                        {totalDisp}/{totalBienes} disponibles
-                                    </span>
-                                </div>
-                            )}
+                                )}
 
-                            <div className="space-y-0.5 mt-2">
-                                {compra.detalles?.map((det) => {
-                                    const pct = det.cantidad_pedida > 0
-                                        ? (det.cantidad_recibida / det.cantidad_pedida) * 100
-                                        : 0
+                                {totalUnidades > 0 ? (
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <div className="flex-1 h-1.5 bg-gray-200 rounded-full overflow-hidden max-w-[200px]">
+                                            <div
+                                                className="h-full bg-emerald-500 rounded-full transition-all"
+                                                style={{ width: `${(totalDisponibles / totalUnidades) * 100}%` }}
+                                            />
+                                        </div>
+                                        <span className="text-[11px] text-gray-500 font-mono whitespace-nowrap">
+                                            Disponibles: {totalDisponibles} de {totalUnidades}
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <p className="text-xs text-gray-400">Sin unidades registradas</p>
+                                )}
+                            </div>
+
+                            <div className="space-y-0.5 mt-2 min-w-0">
+                                {detallesVisibles.map((det) => {
                                     const real = tonerCountsByDetalle[det.id]
-                                    const disp = real?.activos || 0
                                     const total = real?.total || 0
+                                    const disponibles = real?.disponibles ?? real?.activos ?? 0
+                                    const estado = getEstadoStock({ total, disponibles })
+                                    const nombreProducto = [det.marca, det.modelo].filter(Boolean).join(' ')
 
                                     return (
-                                        <div key={det.id} className="flex items-center gap-2 text-xs bg-white border border-gray-100 rounded-lg px-3 py-1.5 hover:bg-gray-50 transition-colors">
-                                            <span className="truncate min-w-0 text-gray-700">
-                                                {det.marca} {det.modelo}
+                                        <div
+                                            key={det.id}
+                                            className="flex items-center gap-1.5 text-xs bg-white border border-gray-100 rounded-md px-2.5 py-1 hover:bg-gray-50 transition-colors min-w-0"
+                                        >
+                                            <span className="min-w-0 flex-1 truncate text-gray-700" title={nombreProducto}>
+                                                {nombreProducto || 'Sin marca ni modelo'}
                                             </span>
                                             {det.color_toner && (
                                                 <span className="text-[10px] text-gray-400 uppercase shrink-0">{det.color_toner}</span>
                                             )}
-                                            <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden max-w-[180px]">
-                                                <div
-                                                    className="h-full bg-gray-500 rounded-full transition-all"
-                                                    style={{ width: `${pct}%` }}
-                                                />
-                                            </div>
                                             <span className="text-[11px] text-gray-500 font-mono whitespace-nowrap">
-                                                {det.cantidad_recibida}/{det.cantidad_pedida}
+                                                {disponibles}/{total}
                                             </span>
-                                            <StockBadge disponibles={disp} asignados={real?.asignados} agotados={real?.agotados} total={total} />
+                                            {estado ? (
+                                                <Badge appearance="tint" color={estado.color} size="small" className="shrink-0">
+                                                    {estado.label}
+                                                </Badge>
+                                            ) : (
+                                                <Badge appearance="tint" color="neutral" size="small" className="shrink-0">
+                                                    Sin unidades
+                                                </Badge>
+                                            )}
                                         </div>
                                     )
                                 })}
+
+                                {itemsRestantes > 0 && (
+                                    <Button
+                                        appearance="transparent"
+                                        size="small"
+                                        className="!h-6 !px-1.5 text-[11px] font-normal text-teal-700"
+                                        onClick={(e) => {
+                                            e.stopPropagation()
+                                            toggleExpandida(compra.id)
+                                        }}
+                                    >
+                                        {expandida ? 'Ver menos' : `Ver los ${itemsRestantes} ítems restantes`}
+                                    </Button>
+                                )}
                             </div>
                         </div>
 
-                        {compra.observaciones && (
+                        {observacionesVisibles && (
                             <div className="bg-gray-50/50 border-t border-gray-100 px-2.5 py-1.5">
-                                <p className="text-[11px] text-gray-500 italic truncate leading-relaxed">
-                                    {compra.observaciones}
+                                <p
+                                    className="truncate text-[11px] leading-relaxed text-gray-500"
+                                    title={observacionesVisibles}
+                                >
+                                    <span className="font-medium text-gray-600">Obs.:</span>{' '}
+                                    {observacionesVisibles}
                                 </p>
                             </div>
                         )}
 
-                        <div className="border-t border-gray-100 px-2.5 py-1.5 bg-white flex justify-between items-center">
+                        <div
+                            className="border-t border-gray-100 px-2.5 py-1.5 bg-white flex flex-wrap justify-between items-center gap-1"
+                            onClick={(e) => e.stopPropagation()}
+                        >
                             <Button
                                 appearance="subtle"
                                 icon={<CartRegular />}
                                 size="small"
-                                onClick={(e) => {
-                                    e.stopPropagation()
-                                    onAgregarMas(compra)
-                                }}
+                                onClick={() => onAgregarMas(compra)}
                             >
                                 + Agregar más
                             </Button>
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 min-w-0">
                                 <Button
-                                    appearance="outline"
-                                    size="small"
-                                    icon={<DeleteRegular />}
-                                    onClick={(e) => {
-                                        e.stopPropagation()
-                                        onEliminarOC(compra)
-                                    }}
-                                >
-                                    Eliminar
-                                </Button>
-                                <Button
-                                    appearance="secondary"
+                                    appearance="subtle"
                                     size="small"
                                     icon={<InfoRegular />}
                                     onClick={() => onCompraClick(compra)}
                                 >
                                     Ver detalle
                                 </Button>
+                                <Menu>
+                                    <MenuTrigger disableButtonEnhancement>
+                                        <Button
+                                            appearance="subtle"
+                                            size="small"
+                                            icon={<MoreVerticalRegular />}
+                                            aria-label="Más acciones"
+                                        />
+                                    </MenuTrigger>
+                                    <MenuPopover>
+                                        <MenuList>
+                                            <MenuItem
+                                                icon={<DeleteRegular />}
+                                                className="text-red-600"
+                                                onClick={() => onEliminarOC(compra)}
+                                            >
+                                                Eliminar orden de compra
+                                            </MenuItem>
+                                        </MenuList>
+                                    </MenuPopover>
+                                </Menu>
                             </div>
                         </div>
                     </Card>

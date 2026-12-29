@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { DesktopRegular, DismissRegular, EditRegular, DeleteRegular, SaveRegular } from '@fluentui/react-icons'
 import { supabase } from '../../lib/supabaseClient'
+import { formatearCodigoOC } from '../../lib/ordenCompra'
 import {
     Button,
     Badge,
@@ -146,7 +147,7 @@ const DetalleOCEquiposDrawer = ({ open, onClose, compra, equipos, onEditEquipo, 
                 >
                     <div>
                         <span className="text-lg font-bold text-slate-800">
-                            📦 Detalle O/C {compra?.orden_compra || ''}
+                            📦 Detalle {formatearCodigoOC(compra?.orden_compra)}
                         </span>
                         <div className="flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5 text-xs text-gray-500">
                             <span>{compra?.razon_social || ''}</span>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { TIPOS_TONER } from '../../lib/utils'
-import { CartRegular, DismissRegular, EditRegular, DeleteRegular, SaveRegular, BoxRegular } from '@fluentui/react-icons'
+import { limpiarCodigoOC } from '../../lib/ordenCompra'
+import { CartRegular, DismissRegular, EditRegular, DeleteRegular, MoreHorizontalRegular, SaveRegular, BoxRegular } from '@fluentui/react-icons'
 import { supabase } from '../../lib/supabaseClient'
 import {
     Button,
@@ -19,20 +19,33 @@ import {
     DrawerHeaderTitle,
     Tooltip,
     Select,
-    Spinner,
-    MessageBar,
-    MessageBarBody
+    Menu,
+    MenuTrigger,
+    MenuPopover,
+    MenuList,
+    MenuItem
 } from '@fluentui/react-components'
+
+const formatearFechaCompra = (fecha) => {
+    if (!fecha) return 'Sin fecha'
+    const date = new Date(`${fecha}T00:00:00`)
+    if (Number.isNaN(date.getTime())) return fecha
+    return date.toLocaleDateString('es-PE')
+}
 
 const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteToner, onAgregarMas, onBatchUpdate, onEliminarOC }) => {
     const [batchEdit, setBatchEdit] = useState({ detalleId: null, open: false })
     const [batchForm, setBatchForm] = useState({
-        lote: '', ubicacion: '', fecha_vencimiento: '', rendimiento: '',
+        lote: '', ubicacion: '', fecha_vencimiento: '', rendimiento: ''
+    })
+    const [ocEditOpen, setOcEditOpen] = useState(false)
+    const [ocForm, setOcForm] = useState({
         fecha_compra: '', proveedor: '', observaciones: ''
     })
     const [ambientes, setAmbientes] = useState([])
     const [asignacionesMap, setAsignacionesMap] = useState({})
     const [saving, setSaving] = useState(false)
+    const [savingOC, setSavingOC] = useState(false)
 
     useEffect(() => {
         if (open) {
@@ -64,12 +77,63 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
         }
     }, [open, toners])
 
-    const openBatchEdit = (detalle) => {
-        setBatchForm({
-            lote: '', ubicacion: '', fecha_vencimiento: '', rendimiento: '',
+    const handleClose = () => {
+        setOcEditOpen(false)
+        setBatchEdit({ detalleId: null, open: false })
+        onClose()
+    }
+
+    const openOCEdit = () => {
+        setOcForm({
             fecha_compra: compra?.fecha_compra || '',
             proveedor: compra?.proveedor || '',
             observaciones: compra?.observaciones || ''
+        })
+        setOcEditOpen(true)
+    }
+
+    const handleOCSave = async () => {
+        const compraUpdates = {}
+        const fechaOriginal = compra?.fecha_compra || ''
+        if (ocForm.fecha_compra && ocForm.fecha_compra !== fechaOriginal) {
+            compraUpdates.fecha_compra = ocForm.fecha_compra
+        }
+        const proveedorOriginal = String(compra?.proveedor ?? '').trim()
+        const proveedorNuevo = String(ocForm.proveedor ?? '').trim()
+        if (proveedorNuevo !== proveedorOriginal) {
+            compraUpdates.proveedor = proveedorNuevo || null
+        }
+        const observacionesOriginal = String(compra?.observaciones ?? '').trim()
+        const observacionesNuevas = String(ocForm.observaciones ?? '').trim()
+        if (observacionesNuevas !== observacionesOriginal) {
+            compraUpdates.observaciones = observacionesNuevas || null
+        }
+
+        if (Object.keys(compraUpdates).length === 0) {
+            setOcEditOpen(false)
+            return
+        }
+
+        setSavingOC(true)
+        try {
+            const { error } = await supabase
+                .from('compras_toners')
+                .update(compraUpdates)
+                .eq('id', compra?.id)
+            if (error) throw error
+
+            if (onBatchUpdate) await onBatchUpdate()
+            setOcEditOpen(false)
+        } catch (error) {
+            console.error('Error al actualizar datos de la O/C:', error.message)
+        } finally {
+            setSavingOC(false)
+        }
+    }
+
+    const openBatchEdit = (detalle) => {
+        setBatchForm({
+            lote: '', ubicacion: '', fecha_vencimiento: '', rendimiento: ''
         })
         setBatchEdit({ detalleId: detalle.id, open: true })
     }
@@ -81,35 +145,15 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
         if (batchForm.fecha_vencimiento !== '') bienesUpdates.fecha_vencimiento = batchForm.fecha_vencimiento
         if (batchForm.rendimiento !== '') bienesUpdates.rendimiento = Number(batchForm.rendimiento)
 
-        const compraUpdates = {}
-        if (batchForm.fecha_compra !== '') compraUpdates.fecha_compra = batchForm.fecha_compra
-        if (batchForm.proveedor !== '') compraUpdates.proveedor = batchForm.proveedor
-        if (batchForm.observaciones !== '') compraUpdates.observaciones = batchForm.observaciones
-
-        if (Object.keys(bienesUpdates).length === 0 && Object.keys(compraUpdates).length === 0) return
+        if (Object.keys(bienesUpdates).length === 0) return
 
         setSaving(true)
         try {
-            const promises = []
-            if (Object.keys(bienesUpdates).length > 0) {
-                promises.push(
-                    supabase
-                        .from('bienes')
-                        .update(bienesUpdates)
-                        .eq('compra_detalle_id', batchEdit.detalleId)
-                )
-            }
-            if (Object.keys(compraUpdates).length > 0) {
-                promises.push(
-                    supabase
-                        .from('compras_toners')
-                        .update(compraUpdates)
-                        .eq('id', compra?.id)
-                )
-            }
-            const results = await Promise.all(promises)
-            const errors = results.filter(r => r.error).map(r => r.error.message)
-            if (errors.length > 0) throw new Error(errors.join(', '))
+            const { error } = await supabase
+                .from('bienes')
+                .update(bienesUpdates)
+                .eq('compra_detalle_id', batchEdit.detalleId)
+            if (error) throw error
 
             setBatchEdit({ detalleId: null, open: false })
             if (onBatchUpdate) onBatchUpdate()
@@ -120,19 +164,25 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
         }
     }
 
+    const proveedorOC = String(compra?.proveedor ?? '').trim()
+    const observacionesOC = String(compra?.observaciones ?? '').trim()
+    const fechaCompraOC = formatearFechaCompra(compra?.fecha_compra)
+    const codigoOC = limpiarCodigoOC(compra?.orden_compra)
+
     return (
         <Drawer
             position="end"
             open={open}
             onOpenChange={(_, data) => {
-                if (!data.open) onClose()
+                if (!data.open) handleClose()
             }}
-            style={{ width: "900px" }}
+            style={{ width: 'min(900px, 100vw)', maxWidth: '100vw' }}
         >
-            <DrawerHeader className="border-b border-gray-100 pb-2 bg-gradient-to-r from-teal-50 to-white">
+            <DrawerHeader className="!border-b !border-gray-200 !bg-white !px-4 !py-3 sm:!px-6">
                 <DrawerHeaderTitle
+                    className="min-w-0"
                     action={
-                        <div className="flex items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-1">
                             <Button
                                 appearance="subtle"
                                 icon={<CartRegular />}
@@ -140,53 +190,170 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                                 onClick={() => {
                                     if (compra) onAgregarMas(compra)
                                 }}
-                                className="text-blue-600"
+                                className="whitespace-nowrap text-teal-700"
                             >
-                                + Agregar más
+                                Agregar más
                             </Button>
-                            <Button
-                                appearance="outline"
-                                size="small"
-                                icon={<DeleteRegular />}
-                                onClick={() => onEliminarOC(compra)}
-                            >
-                                Eliminar
-                            </Button>
+                            <Menu>
+                                <MenuTrigger disableButtonEnhancement>
+                                    <Button
+                                        appearance="subtle"
+                                        aria-label="Más acciones"
+                                        icon={<MoreHorizontalRegular />}
+                                        size="small"
+                                    />
+                                </MenuTrigger>
+                                <MenuPopover>
+                                    <MenuList>
+                                        <MenuItem
+                                            icon={<DeleteRegular />}
+                                            className="text-red-600"
+                                            onClick={() => onEliminarOC(compra)}
+                                        >
+                                            Eliminar orden de compra
+                                        </MenuItem>
+                                    </MenuList>
+                                </MenuPopover>
+                            </Menu>
                             <Button
                                 appearance="subtle"
-                                aria-label="Close"
+                                aria-label="Cerrar"
                                 icon={<DismissRegular />}
-                                onClick={onClose}
+                                size="small"
+                                onClick={handleClose}
                             />
                         </div>
                     }
                 >
-                    <div className="flex items-center gap-2">
-                        <CartRegular className="text-xl text-teal-600" />
-                        <div>
-                            <span className="text-lg font-bold text-slate-800">
-                                Detalle O/C {compra?.orden_compra || ''}
-                            </span>
-                            <p className="text-xs text-gray-500 mt-0.5">
-                                {compra?.proveedor || ''} · {compra?.fecha_compra
-                                    ? new Date(compra.fecha_compra + 'T00:00:00').toLocaleDateString('es-PE')
-                                    : ''}
-                            </p>
-                        </div>
+                    <div className="flex min-w-0 items-center gap-2">
+                        <CartRegular className="shrink-0 text-xl text-teal-600" />
+                        <span className="break-words text-base font-semibold text-slate-800 sm:text-lg">
+                            Detalle de O/C {codigoOC || 's/código'}
+                        </span>
                     </div>
                 </DrawerHeaderTitle>
             </DrawerHeader>
 
-            <DrawerBody className="p-4 space-y-6">
+            <DrawerBody className="space-y-6 overflow-x-hidden p-4 sm:p-6">
+                <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-4">
+                    <div className="mb-3 flex items-start justify-between gap-3">
+                        <div>
+                            <p className="text-sm font-semibold text-gray-800">Datos de la Orden de Compra</p>
+                            <p className="text-[11px] text-gray-500">Estos datos se aplican a toda la O/C.</p>
+                        </div>
+                        {!ocEditOpen && (
+                            <Button
+                                appearance="subtle"
+                                size="small"
+                                icon={<EditRegular />}
+                                onClick={openOCEdit}
+                                className="shrink-0 text-gray-600"
+                            >
+                                Editar
+                            </Button>
+                        )}
+                    </div>
+
+                    {ocEditOpen ? (
+                        <div className="space-y-3">
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <Field label="Fecha de compra" className="min-w-0">
+                                    <Input
+                                        type="date"
+                                        className="w-full min-w-0"
+                                        value={ocForm.fecha_compra}
+                                        onChange={(e) => setOcForm(p => ({ ...p, fecha_compra: e.target.value }))}
+                                    />
+                                </Field>
+                                <Field label="Proveedor" className="min-w-0">
+                                    <Input
+                                        className="w-full min-w-0"
+                                        value={ocForm.proveedor}
+                                        onChange={(e) => setOcForm(p => ({ ...p, proveedor: e.target.value }))}
+                                        placeholder="Nombre del proveedor"
+                                    />
+                                </Field>
+                            </div>
+                            <Field label="Observaciones" className="min-w-0">
+                                <Input
+                                    className="w-full min-w-0"
+                                    value={ocForm.observaciones}
+                                    onChange={(e) => setOcForm(p => ({ ...p, observaciones: e.target.value }))}
+                                    placeholder="Nota complementaria de la O/C (opcional)"
+                                />
+                            </Field>
+                            <p className="text-[11px] text-gray-500">
+                                Proveedor es el dato principal de la O/C; Observaciones es una nota complementaria.
+                            </p>
+                            <div className="flex flex-col-reverse items-stretch gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:items-center sm:justify-end">
+                                <Button
+                                    appearance="subtle"
+                                    size="small"
+                                    onClick={() => setOcEditOpen(false)}
+                                    disabled={savingOC}
+                                >
+                                    Cancelar
+                                </Button>
+                                <Button
+                                    appearance="primary"
+                                    size="small"
+                                    icon={<SaveRegular />}
+                                    onClick={handleOCSave}
+                                    disabled={savingOC}
+                                >
+                                    {savingOC ? 'Guardando...' : 'Guardar cambios'}
+                                </Button>
+                            </div>
+                        </div>
+                    ) : (
+                        <>
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <div>
+                                    <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
+                                        Proveedor
+                                    </p>
+                                    <p className="mt-1 break-words text-sm font-medium text-gray-900">
+                                        {proveedorOC || (
+                                            <span className="font-normal text-gray-400">Sin proveedor registrado</span>
+                                        )}
+                                    </p>
+                                </div>
+                                <div>
+                                    <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
+                                        Fecha de compra
+                                    </p>
+                                    <p className="mt-1 text-sm text-gray-700">{fechaCompraOC}</p>
+                                </div>
+                            </div>
+                            <div className="mt-4 border-t border-gray-200 pt-3">
+                                <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
+                                    Observaciones
+                                </p>
+                                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-600">
+                                    {observacionesOC || (
+                                        <span className="text-gray-400">Sin observaciones</span>
+                                    )}
+                                </p>
+                            </div>
+                        </>
+                    )}
+                </div>
+
                 {toners.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-12 text-gray-400">
                         <BoxRegular className="mb-2" style={{ fontSize: 32 }} />
                         <p className="text-sm">No se encontraron consumibles individuales</p>
                     </div>
                 ) : (
-                    toners.map((detalle) => (
+                    toners.map((detalle) => {
+                        const totalGrupo = (detalle.toners || []).length
+                        const nombreConsumible = [detalle.marca, detalle.modelo, detalle.color_toner]
+                            .filter(Boolean)
+                            .join(' · ')
+
+                        return (
                         <div key={detalle.id}>
-                            <div className="flex items-center gap-2 mb-2">
+                            <div className="mb-2 flex flex-wrap items-center gap-2">
                                 <Badge appearance="filled" color="brand" size="small">
                                     {detalle.marca} {detalle.modelo}
                                 </Badge>
@@ -196,7 +363,7 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                                 {detalle.tipo_equipo && detalle.tipo_equipo !== 'Tóner' && (
                                     <Badge appearance="tint" color="warning" size="small">{detalle.tipo_equipo}</Badge>
                                 )}
-                                <span className="text-xs text-gray-500 ml-auto">
+                                <span className="ml-auto text-xs text-gray-500">
                                     {detalle.cantidad_recibida} unidades
                                 </span>
                                 <Button
@@ -204,56 +371,43 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                                     icon={<EditRegular />}
                                     size="small"
                                     onClick={() => openBatchEdit(detalle)}
-                                    className="text-blue-600"
+                                    disabled={totalGrupo === 0}
+                                    className="text-gray-600"
                                 >
                                     Editar en lote
                                 </Button>
                             </div>
 
-                            {/* Batch edit inline form */}
+                            {/* Edición en lote del consumible seleccionado */}
                             {batchEdit.open && batchEdit.detalleId === detalle.id && (
-                                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-3 space-y-3">
-                                    <p className="text-xs font-semibold text-blue-700 uppercase flex items-center gap-1">
-                                        <EditRegular className="text-sm" /> Editar todos los consumibles de {detalle.marca} {detalle.modelo}
-                                    </p>
-                                    <p className="text-[10px] text-blue-500 -mt-2">
-                                        Solo se actualizarán los campos que llenes
-                                    </p>
-
-                                    {/* Compra header fields */}
-                                    <div className="border-b border-blue-200 pb-3 mb-1">
-                                        <p className="text-[10px] text-blue-500 font-medium mb-2">
-                                            Datos de la compra (se aplican a toda la O/C)
+                                <div className="mb-3 space-y-3 rounded-lg border border-gray-200 bg-gray-50/60 p-4">
+                                    <div>
+                                        <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-800">
+                                            <EditRegular className="text-sm text-gray-500" />
+                                            Edición en lote del consumible
                                         </p>
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <Field label="Fecha Compra">
-                                                <Input
-                                                    type="date"
-                                                    value={batchForm.fecha_compra}
-                                                    onChange={(e) => setBatchForm(p => ({ ...p, fecha_compra: e.target.value }))}
-                                                />
-                                            </Field>
-                                            <Field label="Proveedor">
-                                                <Input
-                                                    value={batchForm.proveedor}
-                                                    onChange={(e) => setBatchForm(p => ({ ...p, proveedor: e.target.value }))}
-                                                    placeholder="Nuevo proveedor"
-                                                />
-                                            </Field>
-                                        </div>
+                                        <p className="mt-0.5 text-xs font-medium text-gray-600">
+                                            {nombreConsumible}
+                                        </p>
+                                        <p className="mt-1 text-[11px] text-gray-500">
+                                            {totalGrupo > 0
+                                                ? `Se aplicarán los cambios a ${totalGrupo} consumible${totalGrupo === 1 ? '' : 's'} de este grupo. Los campos vacíos no se modifican.`
+                                                : 'Este grupo no tiene consumibles individuales para actualizar.'}
+                                        </p>
                                     </div>
 
-                                    {/* Toner fields */}
-                                    <div className="grid grid-cols-4 gap-3">
-                                        <Field label="Lote">
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                        <Field label="Lote" className="min-w-0">
                                             <Input
+                                                className="w-full min-w-0"
                                                 value={batchForm.lote}
                                                 onChange={(e) => setBatchForm(p => ({ ...p, lote: e.target.value }))}
                                                 placeholder="Nuevo lote"
                                             />
                                         </Field>
-                                        <Field label="Ubicación">
+                                        <Field label="Ubicación" className="min-w-0">
                                             <Select
+                                                className="w-full min-w-0"
                                                 value={batchForm.ubicacion}
                                                 onChange={(e, data) => setBatchForm(p => ({ ...p, ubicacion: data.value }))}
                                             >
@@ -263,36 +417,31 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                                                 ))}
                                             </Select>
                                         </Field>
-                                        <Field label="Fecha Venc.">
+                                        <Field label="Fecha de vencimiento" className="min-w-0">
                                             <Input
                                                 type="date"
+                                                className="w-full min-w-0"
                                                 value={batchForm.fecha_vencimiento}
                                                 onChange={(e) => setBatchForm(p => ({ ...p, fecha_vencimiento: e.target.value }))}
                                             />
                                         </Field>
-                                        <Field label="Rendimiento">
+                                        <Field label="Rendimiento" className="min-w-0">
                                             <Input
                                                 type="number"
+                                                min={0}
+                                                className="w-full min-w-0"
                                                 value={batchForm.rendimiento}
                                                 onChange={(e) => setBatchForm(p => ({ ...p, rendimiento: e.target.value }))}
-                                                placeholder="págs"
+                                                placeholder="páginas"
                                             />
                                         </Field>
                                     </div>
-                                    <div className="grid grid-cols-1 gap-3">
-                                        <Field label="Observaciones">
-                                            <Input
-                                                value={batchForm.observaciones}
-                                                onChange={(e) => setBatchForm(p => ({ ...p, observaciones: e.target.value }))}
-                                                placeholder="Notas u observaciones para estos consumibles"
-                                            />
-                                        </Field>
-                                    </div>
-                                    <div className="flex justify-end gap-2">
+                                    <div className="flex flex-col-reverse items-stretch gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:items-center sm:justify-end">
                                         <Button
                                             appearance="subtle"
                                             size="small"
                                             onClick={() => setBatchEdit({ detalleId: null, open: false })}
+                                            disabled={saving}
                                         >
                                             Cancelar
                                         </Button>
@@ -301,15 +450,16 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                                             icon={<SaveRegular />}
                                             size="small"
                                             onClick={handleBatchSave}
-                                            disabled={saving}
+                                            disabled={saving || totalGrupo === 0}
                                         >
-                                            {saving ? 'Guardando...' : 'Aplicar a todos'}
+                                            {saving ? 'Guardando...' : 'Aplicar cambios'}
                                         </Button>
                                     </div>
                                 </div>
                             )}
 
-                            <Table className="w-full mb-6">
+                            <div className="mb-6 overflow-x-auto">
+                            <Table className="w-full min-w-[760px]">
                                 <TableHeader>
                                     <TableRow>
                                         <TableHeaderCell>Tipo</TableHeaderCell>
@@ -382,7 +532,7 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                                                                 appearance="subtle"
                                                                 icon={<EditRegular />}
                                                                 onClick={() => {
-                                                                    onClose()
+                                                                    handleClose()
                                                                     onEditToner(toner)
                                                                 }}
                                                                 size="small"
@@ -404,9 +554,10 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                                     )}
                                 </TableBody>
                             </Table>
+                            </div>
                         </div>
-                    ))
-                )}
+                        )
+                    }))}
             </DrawerBody>
         </Drawer>
     )

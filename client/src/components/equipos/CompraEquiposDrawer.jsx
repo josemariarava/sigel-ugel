@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
+import { formatearCodigoOC } from '../../lib/ordenCompra'
 import { DismissRegular, AddRegular, DeleteRegular, ChevronDownRegular } from '@fluentui/react-icons'
 import {
     Button,
@@ -273,7 +274,7 @@ const CompraEquiposDrawer = ({ open, onClose, marcas, modelos, prefillCompraId =
                     <div>
                         <span className="text-sm font-semibold text-gray-800">
                             {compraMode === 'existente'
-                                ? `Agregar a O/C ${compraForm.orden_compra}`
+                                ? `Agregar a ${formatearCodigoOC(compraForm.orden_compra)}`
                                 : 'Registrar Compra de Equipos'}
                         </span>
                         <p className="text-[11px] text-gray-400 mt-0.5">
@@ -349,14 +350,14 @@ const CompraEquiposDrawer = ({ open, onClose, marcas, modelos, prefillCompraId =
                                     <option value="">-- Seleccionar --</option>
                                     {existingCompras.map(c => (
                                         <option key={c.id} value={c.id}>
-                                            O/C {c.orden_compra} — {c.razon_social || 'Sin proveedor'}
+                                            {formatearCodigoOC(c.orden_compra)} — {c.razon_social || 'Sin proveedor'}
                                         </option>
                                     ))}
                                 </Select>
                             </Field>
                             <div className="text-xs text-gray-500 bg-blue-50 rounded-lg p-3 space-y-0.5">
                                 <p className="font-medium text-blue-700 mb-1">📋 Datos de la compra seleccionada:</p>
-                                <p>O/C: <strong>{compraForm.orden_compra || '—'}</strong></p>
+                                <p>Orden de compra: <strong>{compraForm.orden_compra ? formatearCodigoOC(compraForm.orden_compra) : '—'}</strong></p>
                                 <p>Proveedor: {compraForm.razon_social || '—'}</p>
                                 {compraForm.ruc && <p>RUC: {compraForm.ruc}</p>}
                                 {compraForm.direccion && <p>Dirección: {compraForm.direccion}</p>}
@@ -377,7 +378,7 @@ const CompraEquiposDrawer = ({ open, onClose, marcas, modelos, prefillCompraId =
                                         name="orden_compra"
                                         value={compraForm.orden_compra}
                                         onChange={handleCompraInputChange}
-                                        placeholder="O/C 2026-089"
+                                        placeholder="OC 2026-089"
                                     />
                                 </Field>
                                 <Field label="Razón Social">

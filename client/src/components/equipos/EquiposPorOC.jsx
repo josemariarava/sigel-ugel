@@ -15,6 +15,7 @@ import {
 } from '@fluentui/react-components'
 import { getTipoLabel } from '../../lib/bienesTipos'
 import { formatearResumenTipos } from '../../lib/equiposOC'
+import { formatearCodigoOC } from '../../lib/ordenCompra'
 
 const LOTE_EQUIPOS = 25
 
@@ -152,7 +153,7 @@ const GrupoOCCard = ({
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                             <h3 className="text-base font-semibold text-gray-900">
-                                O/C {grupo.codigo}
+                                {formatearCodigoOC(grupo.codigo)}
                             </h3>
                             <Badge appearance="tint" color="neutral" size="small">
                                 {etiquetaTotal}
@@ -202,7 +203,8 @@ const GrupoOCCard = ({
                         {grupo.total > 0 ? resumen : 'Sin equipos vinculados todavía'}
                     </p>
                     {compra?.observaciones && (
-                        <p className="mt-1 line-clamp-2 text-xs italic text-gray-400">
+                        <p className="mt-1 line-clamp-2 text-xs text-gray-500" title={compra.observaciones}>
+                            <span className="font-medium text-gray-600">Obs.:</span>{' '}
                             {compra.observaciones}
                         </p>
                     )}

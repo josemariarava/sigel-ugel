@@ -6,6 +6,8 @@ import { buildMostrarToast } from '../lib/toastUtils'
 import { TIPOS_CONSUMIBLES } from '../lib/utils'
 import { getCamposAplicables } from '../lib/bienesConfig'
 import { agruparEquiposPorOC, esEquipoPatrimonial } from '../lib/equiposOC'
+import { construirVistaConsumibles, formatearNombrePersona } from '../lib/consumiblesOC'
+import { formatearCodigoOC } from '../lib/ordenCompra'
 import {
     esTipoAsistido,
     esTipoComputo,
@@ -278,7 +280,10 @@ const useBienes = () => {
     const [modelosFiltrados, setModelosFiltrados] = useState([])
     const [exportando, setExportando] = useState(false)
 
-    const [comprasAgrupadas, setComprasAgrupadas] = useState([])
+    const [comprasConsumibles, setComprasConsumibles] = useState([])
+    const [bienesConsumibles, setBienesConsumibles] = useState([])
+    const [tonersSinOCRaw, setTonersSinOCRaw] = useState([])
+    const [asignacionesConsumibles, setAsignacionesConsumibles] = useState([])
     const [openDetalleDrawer, setOpenDetalleDrawer] = useState(false)
     const [openCompraDrawer, setOpenCompraDrawer] = useState(false)
     const [selectedCompra, setSelectedCompra] = useState(null)
@@ -314,8 +319,6 @@ const useBienes = () => {
     const agenteSolicitudRef = useRef(0)
     const conflictosInlineSeqRef = useRef(0)
 
-    const [tonerCountsByDetalle, setTonerCountsByDetalle] = useState({})
-    const [tonersSinOC, setTonersSinOC] = useState([])
     const [deleteTarget, setDeleteTarget] = useState(null)
     const [monitoresDetectados, setMonitoresDetectados] = useState([])
     const [monitorSeleccionadoIndex, setMonitorSeleccionadoIndex] = useState(null)
@@ -384,6 +387,23 @@ const useBienes = () => {
         sinOC: bienesSinOC,
         resumenSinOC
     } = agrupacionEquiposOC
+
+    const vistaConsumibles = useMemo(() => construirVistaConsumibles({
+        compras: comprasConsumibles,
+        bienes: bienesConsumibles,
+        sinOC: tonersSinOCRaw,
+        asignaciones: asignacionesConsumibles,
+        searchTerm: debouncedSearch,
+        subtipo: subFiltroTipo
+    }), [comprasConsumibles, bienesConsumibles, tonersSinOCRaw, asignacionesConsumibles, debouncedSearch, subFiltroTipo])
+
+    const {
+        compras: comprasAgrupadas,
+        tonerCountsByDetalle,
+        chips: chipsConsumibles,
+        sinOC: tonersSinOC,
+        hayCompras: hayComprasConsumibles
+    } = vistaConsumibles
 
     useEffect(() => {
         if (!openDrawer || editMode || !esTipoAsistido(formData.tipo_equipo) || agenteEstado.fase !== 'idle') return
@@ -597,51 +617,44 @@ const useBienes = () => {
     }
 
     const cargarCompras = async (term = '', gen) => {
+        void term
         try {
-            const [comprasRes, tonersRes, tonersSinOCRes] = await Promise.all([
-                (() => {
-                    let query = supabase
-                        .from('compras_toners')
-                        .select('*, detalles:compra_detalles(*)')
-                        .order('fecha_compra', { ascending: false })
-                    if (term) {
-                        query = query.or(
-                            `orden_compra.ilike.%${term}%,proveedor.ilike.%${term}%`
-                        )
-                    }
-                    return query
-                })(),
+            const [comprasRes, bienesConsumiblesRes, tonersSinOCRes, asignacionesRes] = await Promise.all([
+                supabase
+                    .from('compras_toners')
+                    .select('*, detalles:compra_detalles(*)')
+                    .order('fecha_compra', { ascending: false }),
                 supabase
                     .from('bienes')
-                    .select('compra_detalle_id, estado')
+                    .select('id, compra_detalle_id, tipo_equipo, estado, marca, modelo, color_toner, serie, lote, ubicacion_almacen, proveedor, fecha_vencimiento, codigo_patrimonial, codigo_ti')
                     .in('tipo_equipo', TIPOS_CONSUMIBLES)
-                    .not('compra_detalle_id', 'is', null)
-                    .in('estado', ['Disponible', 'Asignado', 'Activo', 'Agotado']),
+                    .not('compra_detalle_id', 'is', null),
                 supabase
                     .from('bienes')
                     .select('*')
                     .in('tipo_equipo', TIPOS_CONSUMIBLES)
                     .is('compra_detalle_id', null)
-                    .order('created_at', { ascending: false })
+                    .order('created_at', { ascending: false }),
+                supabase
+                    .from('asignacion_toners')
+                    .select('toner_id, persona:personas!asignacion_toners_persona_id_fkey(nombres, apellidos), toner:bienes!asignacion_toners_toner_id_fkey(id, compra_detalle_id)')
+                    .eq('estado', 'Activo')
             ])
             if (comprasRes.error) throw comprasRes.error
-            if (tonersRes.error) throw tonersRes.error
+            if (bienesConsumiblesRes.error) throw bienesConsumiblesRes.error
             if (tonersSinOCRes.error) throw tonersSinOCRes.error
+            if (asignacionesRes.error) throw asignacionesRes.error
             if (gen && gen !== loadGenRef.current) return
-            setComprasAgrupadas(comprasRes.data || [])
-
-            const counts = {}
-            ;(tonersRes.data || []).forEach(t => {
-                if (!counts[t.compra_detalle_id]) {
-                    counts[t.compra_detalle_id] = { activos: 0, asignados: 0, agotados: 0, total: 0 }
-                }
-                if (t.estado === 'Activo' || t.estado === 'Disponible') counts[t.compra_detalle_id].activos++
-                else if (t.estado === 'Asignado') counts[t.compra_detalle_id].asignados++
-                else counts[t.compra_detalle_id].agotados++
-                counts[t.compra_detalle_id].total++
-            })
-            setTonerCountsByDetalle(counts)
-            setTonersSinOC(tonersSinOCRes.data || [])
+            setComprasConsumibles(comprasRes.data || [])
+            setBienesConsumibles(bienesConsumiblesRes.data || [])
+            setTonersSinOCRaw(tonersSinOCRes.data || [])
+            setAsignacionesConsumibles((asignacionesRes.data || [])
+                .map(asignacion => ({
+                    toner_id: asignacion.toner_id,
+                    detalle_id: asignacion.toner?.compra_detalle_id || null,
+                    nombre: formatearNombrePersona(asignacion.persona)
+                }))
+                .filter(asignacion => asignacion.detalle_id && asignacion.nombre))
         } catch (error) {
             console.error('Error al cargar compras:', error.message)
             mostrarToast(handleApiError(error, 'cargar compras'), 'error')
@@ -891,7 +904,7 @@ const useBienes = () => {
                 totalCreados++
             }
 
-            mostrarToast(`✅ ${totalCreados} equipo(s) agregados a O/C ${compraForm.orden_compra}`)
+            mostrarToast(`✅ ${totalCreados} equipo(s) agregados a ${formatearCodigoOC(compraForm.orden_compra)}`)
             loadStats(true).catch(err => console.warn('[useBienes]', err))
             cargarBienesPorCategoria(activeTab, true).catch(err => console.warn('[useBienes]', err))
             cargarEquiposOC().catch(err => console.warn('[useBienes]', err))
@@ -1193,7 +1206,7 @@ const useBienes = () => {
                 if (existingByOC) {
                     compra = existingByOC
                     wasExisting = true
-                    mostrarToast(`Se reutilizó la O/C existente: ${compraForm.orden_compra}`, 'info')
+                    mostrarToast(`Se reutilizó la orden de compra existente: ${formatearCodigoOC(compraForm.orden_compra)}`, 'info')
                 } else {
                     const { data: newCompra, error: errCompra } = await supabase
                         .from('compras_toners')
@@ -1310,7 +1323,7 @@ const useBienes = () => {
                 await supabase.from('compras_toners').delete().eq('id', compra.id)
             }
 
-            mostrarToast(`✅ ${totalCreados} tóner(es) agregados a O/C ${compraForm.orden_compra}`)
+            mostrarToast(`✅ ${totalCreados} tóner(es) agregados a ${formatearCodigoOC(compraForm.orden_compra)}`)
             loadStats(true).catch(err => console.warn('[useBienes]', err))
             cargarBienesPorCategoria(activeTab, true).catch(err => console.warn('[useBienes]', err))
             cargarCompras(searchTerm).catch(err => console.warn('[useBienes]', err))
@@ -2577,7 +2590,7 @@ const useBienes = () => {
         prefillCompraId, setPrefillCompraId,
         ambientes,
         formData, setFormData,
-        tonerCountsByDetalle, tonersSinOC, categorias,
+        tonerCountsByDetalle, tonersSinOC, chipsConsumibles, hayComprasConsumibles, categorias,
         filteredBienes, paginatedData, stats, filtroOC, setFiltroOC,
         subFiltroTipo, setSubFiltroTipo,
         vistaResetKey,
