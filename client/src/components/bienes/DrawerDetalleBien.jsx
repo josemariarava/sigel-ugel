@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Button, Drawer, DrawerHeader, DrawerHeaderTitle, DrawerBody, DrawerFooter, Card, Badge, Spinner } from '@fluentui/react-components'
 import { DismissRegular, EditRegular, DeleteRegular, LaptopRegular, DesktopRegular, PrintRegular, TvRegular, CameraRegular, PhoneTabletRegular, DesktopKeyboardRegular, ProjectionScreenRegular, DocumentRegular } from '@fluentui/react-icons'
 import { supabase } from '../../lib/supabaseClient'
+import { formatearCodigoOC } from '../../lib/ordenCompra'
 
 const CONDICION_COLOR = {
     Bueno: 'success',
@@ -212,7 +213,7 @@ export default function DrawerDetalleBien({ open, onClose, bien, onEdit, onDelet
                         {bien.orden_compra && (
                             <div>
                                 <span className="text-gray-400 uppercase tracking-wider text-[10px]">O/C</span>
-                                <p className="font-medium mt-0.5">{bien.orden_compra}</p>
+                                <p className="font-medium mt-0.5">{formatearCodigoOC(bien.orden_compra)}</p>
                             </div>
                         )}
                     </div>

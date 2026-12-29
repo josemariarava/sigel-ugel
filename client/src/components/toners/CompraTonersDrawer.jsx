@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { TIPOS_TONER } from '../../lib/utils'
+import { formatearCodigoOC } from '../../lib/ordenCompra'
 import {
     DismissRegular, AddRegular, DeleteRegular,
     BoxRegular, ClipboardRegular, EditRegular
@@ -170,7 +171,7 @@ const CompraTonersDrawer = ({ open, onClose, marcas, modelos, prefillCompraId = 
                         <div>
                             <span className="text-lg font-bold text-slate-800">
                                 {compraMode === 'existente'
-                                    ? `Agregar a O/C ${compraForm.orden_compra}`
+                                    ? `Agregar a ${formatearCodigoOC(compraForm.orden_compra)}`
                                     : 'Registrar Compra de Tóneres'}
                             </span>
                             <p className="text-xs text-gray-500 mt-0.5">
@@ -233,7 +234,7 @@ const CompraTonersDrawer = ({ open, onClose, marcas, modelos, prefillCompraId = 
                                     <option value="">-- Seleccionar --</option>
                                     {existingCompras.map(c => (
                                         <option key={c.id} value={c.id}>
-                                            O/C {c.orden_compra} — {c.proveedor || 'Sin proveedor'}
+                                            {formatearCodigoOC(c.orden_compra)} — {c.proveedor || 'Sin proveedor'}
                                         </option>
                                     ))}
                                 </Select>
@@ -241,7 +242,7 @@ const CompraTonersDrawer = ({ open, onClose, marcas, modelos, prefillCompraId = 
                             <MessageBar intent="info">
                                 <MessageBarBody>
                                     <b>Datos de la compra seleccionada:</b><br />
-                                    O/C: <strong>{compraForm.orden_compra || '—'}</strong><br />
+                                    Orden de compra: <strong>{compraForm.orden_compra ? formatearCodigoOC(compraForm.orden_compra) : '—'}</strong><br />
                                     Proveedor: {compraForm.proveedor || '—'}<br />
                                     Fecha: {compraForm.fecha_compra || '—'}
                                 </MessageBarBody>
@@ -254,7 +255,7 @@ const CompraTonersDrawer = ({ open, onClose, marcas, modelos, prefillCompraId = 
                                     name="orden_compra"
                                     value={compraForm.orden_compra}
                                     onChange={handleCompraInputChange}
-                                    placeholder="O/C 2026-089"
+                                    placeholder="OC 2026-089"
                                 />
                             </Field>
                             <Field label="Proveedor">

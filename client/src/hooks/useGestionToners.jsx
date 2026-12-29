@@ -4,6 +4,7 @@ import { handleApiError } from '../lib/errorHandler'
 import { buildMostrarToast } from '../lib/toastUtils'
 import { createActaTonerPdf } from '../lib/pdfGeneratorToners'
 import { getEstadoColorToner, TIPOS_TONER } from '../lib/utils'
+import { formatearCodigoOC } from '../lib/ordenCompra'
 import { Toast, ToastTitle, ToastBody } from '@fluentui/react-components'
 
 const normalizar = (valor) => String(valor ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -688,7 +689,7 @@ export function useGestionToners(dispatchToast) {
                     tipo: 'recepcion',
                     fecha: compraHeader?.fecha_compra || det.created_at?.split('T')[0] || tonerData.created_at?.split('T')[0],
                     descripcion: `Tóner recibido`,
-                    detalle: `${compraHeader?.orden_compra || 'S/N'}${compraHeader?.proveedor ? ` - ${compraHeader.proveedor}` : ''}`,
+                    detalle: `${compraHeader?.orden_compra ? formatearCodigoOC(compraHeader.orden_compra) : 'S/N'}${compraHeader?.proveedor ? ` - ${compraHeader.proveedor}` : ''}`,
                     metadata: { marca: tonerData?.marca, modelo: tonerData?.modelo, serie: tonerData?.serie, vencimiento: tonerData?.fecha_vencimiento }
                 })
             }

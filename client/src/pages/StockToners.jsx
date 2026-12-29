@@ -19,6 +19,7 @@ import {
 } from '@fluentui/react-components'
 import { SearchRegular, CartRegular, DismissRegular } from '@fluentui/react-icons'
 import { TIPOS_TONER } from '../lib/utils'
+import { formatearCodigoOC } from '../lib/ordenCompra'
 
 const StockToners = () => {
     const [view, setView] = useState('modelo')
@@ -282,7 +283,7 @@ const StockToners = () => {
                                     <div className="flex items-center justify-between mb-3">
                                         <div>
                                             <span className="font-bold text-lg text-slate-800">
-                                                O/C {compra.orden_compra}
+                                                {formatearCodigoOC(compra.orden_compra)}
                                             </span>
                                             <p className="text-xs text-gray-500">
                                                 {compra.proveedor || 'Sin proveedor'} · {compra.fecha_compra

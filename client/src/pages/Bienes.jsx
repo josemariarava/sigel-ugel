@@ -51,6 +51,7 @@ import DrawerDetalleEquipo from '../components/equipos/DrawerDetalleEquipo'
 import DrawerDetalleBien from '../components/bienes/DrawerDetalleBien'
 import CompraEquiposDrawer from '../components/equipos/CompraEquiposDrawer'
 import ImportarBienesExcelDrawer from '../components/equipos/ImportarBienesExcelDrawer'
+import { formatearCodigoOC } from '../lib/ordenCompra'
 
 const Bienes = () => {
     const location = useLocation()
@@ -70,7 +71,7 @@ const Bienes = () => {
         prefillCompraId, setPrefillCompraId,
         ambientes,
         formData,
-        tonerCountsByDetalle, tonersSinOC,
+        tonerCountsByDetalle, tonersSinOC, chipsConsumibles,
         filteredBienes, paginatedData, stats, filtroOC, setFiltroOC,
         subFiltroTipo, setSubFiltroTipo,
         vistaResetKey,
@@ -264,36 +265,40 @@ const Bienes = () => {
         (activeTab === 'otros' || activeTab === 'perifericos' || activeTab === 'impresoras') &&
         subFiltroTipo === 'todos'
 
-    const chipsTipo = activeTab === 'impresoras'
-        ? [
-            { tipo: 'todos', label: 'Todas', count: stats.impresoras },
-            { tipo: 'Impresora', label: 'Impresoras de escritorio', count: stats.impresorasDetalle.Impresora },
-            { tipo: 'Multifuncional', label: 'Multifuncionales', count: stats.impresorasDetalle.Multifuncional }
-        ]
-        : activeTab === 'otros'
+    const chipsTipo = activeTab === 'consumibles'
+        ? chipsConsumibles
+        : activeTab === 'impresoras'
             ? [
-                { tipo: 'todos', label: 'Todos', count: stats.otros },
-                { tipo: 'Desktop', label: 'Desktop', count: stats.otrosDetalle.Desktop },
-                { tipo: 'Tablet', label: 'Tablet', count: stats.otrosDetalle.Tablet },
-                { tipo: 'All-in-One', label: 'All-in-One', count: stats.otrosDetalle['All-in-One'] },
-                { tipo: 'Otro', label: 'Otro', count: stats.otrosDetalle.Otro }
+                { tipo: 'todos', label: 'Todas', count: stats.impresoras },
+                { tipo: 'Impresora', label: 'Impresoras de escritorio', count: stats.impresorasDetalle.Impresora },
+                { tipo: 'Multifuncional', label: 'Multifuncionales', count: stats.impresorasDetalle.Multifuncional }
             ]
-            : [
-                { tipo: 'todos', label: 'Todos', count: stats.perifericos },
-                { tipo: 'Cámara', label: 'Cámaras fotográficas', count: stats.perifericosDetalle['Cámara'] },
-                { tipo: 'Webcam', label: 'Cámaras web', count: stats.perifericosDetalle.Webcam },
-                { tipo: 'Mouse', label: 'Mouse', count: stats.perifericosDetalle.Mouse },
-                { tipo: 'Parlantes', label: 'Parlantes', count: stats.perifericosDetalle.Parlantes },
-                { tipo: 'Diadema', label: 'Diademas', count: stats.perifericosDetalle.Diadema },
-                { tipo: 'Router', label: 'Routers', count: stats.perifericosDetalle.Router },
-                { tipo: 'Switch', label: 'Switches', count: stats.perifericosDetalle.Switch }
-            ]
+            : activeTab === 'otros'
+                ? [
+                    { tipo: 'todos', label: 'Todos', count: stats.otros },
+                    { tipo: 'Desktop', label: 'Desktop', count: stats.otrosDetalle.Desktop },
+                    { tipo: 'Tablet', label: 'Tablet', count: stats.otrosDetalle.Tablet },
+                    { tipo: 'All-in-One', label: 'All-in-One', count: stats.otrosDetalle['All-in-One'] },
+                    { tipo: 'Otro', label: 'Otro', count: stats.otrosDetalle.Otro }
+                ]
+                : [
+                    { tipo: 'todos', label: 'Todos', count: stats.perifericos },
+                    { tipo: 'Cámara', label: 'Cámaras fotográficas', count: stats.perifericosDetalle['Cámara'] },
+                    { tipo: 'Webcam', label: 'Cámaras web', count: stats.perifericosDetalle.Webcam },
+                    { tipo: 'Mouse', label: 'Mouse', count: stats.perifericosDetalle.Mouse },
+                    { tipo: 'Parlantes', label: 'Parlantes', count: stats.perifericosDetalle.Parlantes },
+                    { tipo: 'Diadema', label: 'Diademas', count: stats.perifericosDetalle.Diadema },
+                    { tipo: 'Router', label: 'Routers', count: stats.perifericosDetalle.Router },
+                    { tipo: 'Switch', label: 'Switches', count: stats.perifericosDetalle.Switch }
+                ]
 
-    const chipsAriaLabel = activeTab === 'impresoras'
-        ? 'Filtrar impresoras por tipo'
-        : activeTab === 'otros'
-            ? 'Filtrar otros bienes por tipo'
-            : 'Filtrar periféricos por tipo'
+    const chipsAriaLabel = activeTab === 'consumibles'
+        ? 'Filtrar consumibles por subtipo'
+        : activeTab === 'impresoras'
+            ? 'Filtrar impresoras por tipo'
+            : activeTab === 'otros'
+                ? 'Filtrar otros bienes por tipo'
+                : 'Filtrar periféricos por tipo'
 
     return (
         <div className="p-1 space-y-6">
@@ -346,7 +351,7 @@ const Bienes = () => {
                         setActiveTab(d.value)
                         setSubFiltroTipo('todos')
                     }}
-                    className="min-w-max flex-nowrap"
+                    className="bienes-tabs min-w-max flex-nowrap"
                 >
                     {tabsConfig.map(({ id, label, badge, iniciaCategorias }) => (
                         <Tab
@@ -428,7 +433,7 @@ const Bienes = () => {
                 )}
             </div>
 
-            {(activeTab === 'impresoras' || activeTab === 'perifericos' || activeTab === 'otros') && (
+            {(activeTab === 'impresoras' || activeTab === 'perifericos' || activeTab === 'otros' || activeTab === 'consumibles') && (
                 <div
                     className="flex flex-wrap items-center gap-1.5"
                     role="group"
@@ -464,85 +469,105 @@ const Bienes = () => {
 
             {/* VISTA POR TAB */}
             {activeTab === 'consumibles' ? (
-                <>
-                    <TonersPorOC
-                        compras={comprasAgrupadas}
-                        tonerCountsByDetalle={tonerCountsByDetalle}
-                        onCompraClick={handleCompraClick}
-                        onAgregarMas={handleAddMoreToCompra}
-                        onEliminarOC={(compra) => handleEliminarOC(compra, 'toners')}
-                    />
-                    {tonersSinOC.length > 0 && (
-                        <div className="mt-6">
-                            <div className="flex items-center gap-2 mb-3">
-                                <span className="text-sm font-semibold text-gray-700">Consumibles sin orden de compra</span>
-                                <Badge appearance="tint" color="neutral" size="small">{tonersSinOC.length}</Badge>
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
-                                {tonersSinOC.map(t => {
-                                    const estadoLabel = t.estado === 'Activo' || t.estado === 'Disponible' ? 'Disponible' : t.estado
-                                    const borderColor = t.estado === 'Activo' || t.estado === 'Disponible'
-                                        ? '#16a34a'
-                                        : t.estado === 'Asignado'
-                                        ? '#d97706'
-                                        : '#dc2626'
-                                    const badgeColor = t.estado === 'Activo' || t.estado === 'Disponible'
-                                        ? 'success'
-                                        : t.estado === 'Asignado'
-                                        ? 'warning'
-                                        : 'danger'
-                                    return (
-                                        <Card key={t.id} appearance="outline" className="border-gray-200 !shadow-sm hover:!shadow-md transition-shadow cursor-pointer relative" style={{ borderLeft: `4px solid ${borderColor}` }} onClick={() => {
-                                            setSelectedTonerDetail(t)
-                                            setOpenTonerDetalleDrawer(true)
-                                        }}>
-                                            <div className="space-y-1.5">
-                                                <div className="flex items-center justify-between">
-                                                    <span className="text-[11px] font-semibold text-gray-500 truncate uppercase tracking-wider">
-                                                        {t.tipo_equipo || 'Tóner'}
-                                                    </span>
-                                                    <Badge appearance="filled" color={badgeColor} size="small">
-                                                        {estadoLabel}
-                                                    </Badge>
-                                                </div>
-                                                <div className="flex items-center justify-between">
-                                                    <span className="font-medium text-sm text-gray-800 truncate">
-                                                        {t.color_toner || '—'}
-                                                    </span>
-                                                </div>
-                                                {t.marca || t.modelo ? (
-                                                    <p className="text-xs text-gray-500 truncate">
-                                                        {[t.marca, t.modelo].filter(Boolean).join(' ')}
-                                                    </p>
-                                                ) : null}
-                                                {t.serie && (
-                                                    <p className="text-xs text-gray-400 truncate">
-                                                        Serie: {t.serie}
-                                                    </p>
-                                                )}
-                                                {t.lote && (
-                                                    <p className="text-xs text-gray-400 truncate">
-                                                        Lote: {t.lote}
-                                                    </p>
-                                                )}
-                                                {t.ubicacion_almacen && (
-                                                    <p className="text-xs text-gray-400 truncate">
-                                                        Ubicación: {t.ubicacion_almacen}
-                                                    </p>
-                                                )}
-                                                {t.fecha_vencimiento && (
-                                                    <p className={`text-xs ${new Date(t.fecha_vencimiento) < new Date() ? 'text-red-500' : 'text-gray-400'}`}>
-                                                        Vence: {t.fecha_vencimiento}
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </Card>
-                                    )
-                                })}
-                            </div>
-                        </div>
-                    )}
-                </>
+                (() => {
+                    const hayConsumiblesConOC = comprasAgrupadas.length > 0
+                    const hayConsumiblesSinOC = tonersSinOC.length > 0
+
+                    if (!hayConsumiblesConOC && !hayConsumiblesSinOC) {
+                        const mensajeVacio = subFiltroTipo !== 'todos'
+                            ? 'No hay consumibles para este subtipo'
+                            : searchTerm.trim()
+                                ? 'No hay consumibles para los filtros seleccionados'
+                                : 'No hay consumibles registrados'
+                        return (
+                            <Card className="!p-8">
+                                <div className="text-center text-gray-500">
+                                    <CartRegular className="text-2xl mb-2 opacity-30" />
+                                    <p className="text-sm font-medium">{mensajeVacio}</p>
+                                    <p className="text-xs mt-1">Prueba con otro subtipo o término de búsqueda</p>
+                                </div>
+                            </Card>
+                        )
+                    }
+
+                    return (
+                        <>
+                            {hayConsumiblesConOC && (
+                                <TonersPorOC
+                                    compras={comprasAgrupadas}
+                                    tonerCountsByDetalle={tonerCountsByDetalle}
+                                    onCompraClick={(compra) => handleCompraClick(compra.compraOriginal || compra)}
+                                    onAgregarMas={(compra) => handleAddMoreToCompra(compra.compraOriginal || compra)}
+                                    onEliminarOC={(compra) => handleEliminarOC(compra.compraOriginal || compra, 'toners')}
+                                />
+                            )}
+                            {hayConsumiblesSinOC && (
+                                <div className={hayConsumiblesConOC ? 'mt-6' : ''}>
+                                    <div className="flex items-center gap-2 mb-3">
+                                        <span className="text-sm font-semibold text-gray-700">
+                                            Sin orden de compra ({tonersSinOC.length})
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                                        {tonersSinOC.map(t => {
+                                            const estadoLabel = t.estado === 'Activo' || t.estado === 'Disponible'
+                                                ? 'Disponible'
+                                                : t.estado === 'Asignado'
+                                                    ? 'Asignado'
+                                                    : 'Agotado'
+                                            const badgeColor = estadoLabel === 'Disponible'
+                                                ? 'success'
+                                                : estadoLabel === 'Asignado'
+                                                    ? 'warning'
+                                                    : 'danger'
+                                            const detalleSecundario = [
+                                                t.modelo ? t.marca : null,
+                                                t.color_toner
+                                            ].filter(Boolean).join(' · ')
+
+                                            return (
+                                                <Card
+                                                    key={t.id}
+                                                    appearance="outline"
+                                                    className="border-gray-200 !shadow-sm hover:!shadow-md transition-shadow cursor-pointer relative"
+                                                    onClick={() => {
+                                                        setSelectedTonerDetail(t)
+                                                        setOpenTonerDetalleDrawer(true)
+                                                    }}
+                                                >
+                                                    <div className="space-y-1.5">
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            <span className="min-w-0 truncate text-xs font-semibold text-gray-600">
+                                                                {t.tipo_equipo || 'Tóner'}
+                                                            </span>
+                                                            <Badge appearance="tint" color={badgeColor} size="small">
+                                                                {estadoLabel}
+                                                            </Badge>
+                                                        </div>
+                                                        <p
+                                                            className="truncate text-sm font-medium text-gray-800"
+                                                            title={[t.marca, t.modelo, t.color_toner, t.serie].filter(Boolean).join(' · ')}
+                                                        >
+                                                            {t.modelo || t.marca || 'Sin modelo'}
+                                                        </p>
+                                                        {detalleSecundario && (
+                                                            <p className="truncate text-xs text-gray-500">{detalleSecundario}</p>
+                                                        )}
+                                                        {t.ubicacion_almacen && (
+                                                            <p className="truncate text-xs text-gray-400">
+                                                                Ubicación: {t.ubicacion_almacen}
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                </Card>
+                                            )
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                        </>
+                    )
+                })()
             ) : activeTab === 'equipos' ? (
                 <EquiposPorOC
                     grupos={equiposPorOC}
@@ -761,8 +786,8 @@ const Bienes = () => {
                 {deleteOCTarget && (
                     <div className="border border-red-200 bg-red-50 rounded-lg p-3 text-sm space-y-1">
                         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                            <span className="text-gray-500">O/C:</span>
-                            <span className="font-medium">{deleteOCTarget.compra.orden_compra}</span>
+                            <span className="text-gray-500">Orden de compra:</span>
+                            <span className="font-medium">{formatearCodigoOC(deleteOCTarget.compra.orden_compra)}</span>
                             <span className="text-gray-500">Tipo:</span>
                             <span className="font-medium capitalize">{deleteOCTarget.tipo}</span>
                             {deleteOCTarget.compra.proveedor && <><span className="text-gray-500">Proveedor:</span><span className="font-medium">{deleteOCTarget.compra.proveedor}</span></>}

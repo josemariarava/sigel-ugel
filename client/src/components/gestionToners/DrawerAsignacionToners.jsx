@@ -16,6 +16,7 @@ import {
 } from '@fluentui/react-components'
 import ConfirmDialog from '../shared/ConfirmDialog'
 import { TIPOS_TONER } from '../../lib/utils'
+import { formatearCodigoOC } from '../../lib/ordenCompra'
 import { supabase } from '../../lib/supabaseClient'
 
 export default function DrawerAsignacionToners({
@@ -347,7 +348,7 @@ export default function DrawerAsignacionToners({
                             )}
                             {selectedTonerPreview.compra_detalle?.compra && (
                                 <div className="text-[11px] text-gray-500 border-t border-gray-100 pt-2 mt-2">
-                                    O/C: <strong>{selectedTonerPreview.compra_detalle.compra.orden_compra}</strong>
+                                    Orden de compra: <strong>{formatearCodigoOC(selectedTonerPreview.compra_detalle.compra.orden_compra)}</strong>
                                     {selectedTonerPreview.compra_detalle.compra.proveedor && ` | ${selectedTonerPreview.compra_detalle.compra.proveedor}`}
                                 </div>
                             )}

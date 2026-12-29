@@ -111,6 +111,17 @@
     }
 }
 
+.bienes-tabs .fui-Tab:focus,
+.bienes-tabs .fui-Tab:focus-visible,
+.bienes-tabs .fui-Tab[data-fui-focus-visible] {
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.bienes-tabs .fui-Tab[aria-selected='true'] .fui-Tab__content {
+    color: var(--colorBrandForeground1, #0f6cbd) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .animate-fadeIn,
     .animate-float,
