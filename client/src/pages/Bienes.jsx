@@ -19,8 +19,6 @@ import {
     Badge,
     Spinner,
     Select,
-    TabList,
-    Tab,
     Menu,
     MenuTrigger,
     MenuPopover,
@@ -38,6 +36,7 @@ import ConfirmDialog from '../components/shared/ConfirmDialog'
 import useBienes from '../hooks/useBienes'
 import DrawerBien from '../components/bienes/DrawerBien'
 import BienesTable from '../components/bienes/BienesTable'
+import BienesTabs from '../components/bienes/BienesTabs'
 import BatchActionBar from '../components/bienes/BatchActionBar'
 import PaginationBar from '../components/bienes/PaginationBar'
 import WorkstationGridView from '../components/bienes/WorkstationGridView'
@@ -60,7 +59,7 @@ const Bienes = () => {
         bienes, loading, searchTerm, setSearchTerm,
         openDrawer, setOpenDrawer,
         editMode,
-        contextoRegistro, abrirNuevoBien, abrirNuevoMonitorEstacion,
+        contextoRegistro, abrirNuevoBien, abrirNuevoMonitorEstacion, abrirNuevoEstabilizadorEstacion,
         codigosEstacion,
         activeTab, setActiveTab,
         marcas, modelos, modelosFiltrados,
@@ -249,7 +248,7 @@ const Bienes = () => {
     const tabsConfig = [
         { id: 'estaciones', label: 'Estaciones' },
         { id: 'equipos', label: 'Por OC' },
-        { id: 'cpu', label: 'CPU', badge: stats.cpu, iniciaCategorias: true },
+        { id: 'cpu', label: 'CPU', badge: stats.cpu },
         { id: 'laptops', label: 'Laptops', badge: stats.laptops },
         { id: 'impresoras', label: 'Impresoras', badge: stats.impresoras },
         { id: 'proyectores', label: 'Proyectores', badge: stats.proyectores },
@@ -257,6 +256,7 @@ const Bienes = () => {
         { id: 'monitores', label: 'Monitores', badge: stats.monitores },
         { id: 'teclados', label: 'Teclados', badge: stats.teclados },
         { id: 'perifericos', label: 'Periféricos', badge: stats.perifericos },
+        { id: 'estabilizadores', label: 'Estabilizadores', badge: stats.estabilizadores },
         { id: 'consumibles', label: 'Consumibles', badge: stats.consumibles },
         { id: 'otros', label: 'Otros', badge: stats.otros }
     ]
@@ -344,29 +344,14 @@ const Bienes = () => {
             </div>
 
             {/* TABS DE NAVEGACIÓN */}
-            <div className="max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]">
-                <TabList
-                    selectedValue={activeTab}
-                    onTabSelect={(_, d) => {
-                        setActiveTab(d.value)
-                        setSubFiltroTipo('todos')
-                    }}
-                    className="bienes-tabs min-w-max flex-nowrap"
-                >
-                    {tabsConfig.map(({ id, label, badge, iniciaCategorias }) => (
-                        <Tab
-                            key={id}
-                            value={id}
-                            className={`!min-h-0 !py-1.5 !px-2.5 !text-xs whitespace-nowrap !font-normal [&[aria-selected='true']]:!font-medium ${iniciaCategorias ? '!ml-2 !border-l !border-gray-200 !pl-3' : ''}`}
-                        >
-                            {label}
-                            {badge !== undefined && (
-                                <span className="ml-1 text-xs font-normal text-gray-500 tabular-nums">({badge})</span>
-                            )}
-                        </Tab>
-                    ))}
-                </TabList>
-            </div>
+            <BienesTabs
+                tabs={tabsConfig}
+                activeTab={activeTab}
+                onSelect={(id) => {
+                    setActiveTab(id)
+                    setSubFiltroTipo('todos')
+                }}
+            />
 
             {/* Barra de Búsqueda y filtros */}
             <div className="flex flex-wrap items-center gap-2">
@@ -588,6 +573,7 @@ const Bienes = () => {
                     handleEdit={handleEdit}
                     handleDelete={handleDelete}
                     onAgregarMonitor={abrirNuevoMonitorEstacion}
+                    onAgregarEstabilizador={abrirNuevoEstabilizadorEstacion}
                     vista={vistaEstaciones}
                 />
             ) : (
@@ -618,8 +604,9 @@ const Bienes = () => {
                             handleDelete={handleDelete}
                             onDetailClick={handleBienDetailClick}
                             mostrarTipo={mostrarTipo}
-                            mostrarSituacionImpresoras={activeTab === 'impresoras'}
+                            mostrarSituacionImpresoras={activeTab === 'impresoras' || activeTab === 'estabilizadores'}
                             situacionImpresoras={situacionImpresoras}
+                            esEstabilizadores={activeTab === 'estabilizadores'}
                         />
                     )}
                 </Card>

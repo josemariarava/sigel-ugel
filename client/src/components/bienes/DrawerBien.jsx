@@ -43,6 +43,7 @@ const CAMBIO_TIPO_CAMPOS = [
     'marca', 'modelo', 'serie', 'color',
     'procesador', 'ram', 'almacenamiento', 'tipo_almacenamiento',
     'sistema_operativo', 'direccion_mac', 'tamano_pantalla',
+    'capacidad', 'numero_salidas', 'voltaje_proteccion',
     'color_toner', 'rendimiento', 'lote', 'fecha_vencimiento', 'proveedor', 'ubicacion_almacen'
 ]
 
@@ -758,7 +759,7 @@ const DrawerBien = ({
 
                             {formData.tipo_equipo && (
                                 <>
-                                    {!editMode && (
+                                    {!editMode && formData.tipo_equipo !== 'Estabilizador' && (
                                         <AgenteDeteccion
                                             tipo={formData.tipo_equipo}
                                             agenteEstado={agenteEstado}
@@ -1016,7 +1017,75 @@ const DrawerBien = ({
                                         </div>
                                     )}
 
-                                    {!cfg.grupos.includes('especificaciones') && !cfg.grupos.includes('pantalla') && !cfg.grupos.includes('toner') && (
+                                    {cfg.grupos.includes('estabilizador') && (
+                                        <div className="flex flex-col gap-3">
+                                            <SeccionTitulo>Datos del Estabilizador</SeccionTitulo>
+                                            <Divider />
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                                <Field label="Capacidad (VA/Watts)">
+                                                    <Input
+                                                        name="capacidad"
+                                                        value={formData.capacidad || ''}
+                                                        onChange={handleInputChange}
+                                                        placeholder="Ej. 1000 VA / 600 W"
+                                                        maxLength={50}
+                                                    />
+                                                </Field>
+                                                <Field label="Número de tomacorrientes / salidas">
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        step="1"
+                                                        name="numero_salidas"
+                                                        value={formData.numero_salidas ?? ''}
+                                                        onChange={handleInputChange}
+                                                        placeholder="Ej. 6"
+                                                    />
+                                                </Field>
+                                                <Field label="Voltaje / Protección (opcional)">
+                                                    <Input
+                                                        name="voltaje_proteccion"
+                                                        value={formData.voltaje_proteccion || ''}
+                                                        onChange={handleInputChange}
+                                                        placeholder="Ej. 220 V, regulador automático"
+                                                        maxLength={100}
+                                                    />
+                                                </Field>
+                                                <Field label="Ubicación (Almacén)">
+                                                    <Select
+                                                        name="ubicacion_almacen"
+                                                        value={formData.ubicacion_almacen || ''}
+                                                        onChange={handleInputChange}
+                                                        style={{ width: '100%' }}
+                                                    >
+                                                        <option value="">Seleccionar ubicación...</option>
+                                                        {ambientes.map(a => (
+                                                            <option key={a.id} value={a.nombre}>📍 {a.nombre}</option>
+                                                        ))}
+                                                    </Select>
+                                                </Field>
+                                                <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2 rounded-lg border border-gray-200 bg-slate-50 px-3 py-2">
+                                                    <span className="text-xs text-gray-600">
+                                                        {formData.codigo_ti
+                                                            ? `Estación asignada: ${formData.codigo_ti}`
+                                                            : 'Asignación a estación (opcional)'}
+                                                        {' · se gestiona en Administrativo → Código TI Interno'}
+                                                    </span>
+                                                    {!esContextoEstacion && (
+                                                        <Button
+                                                            appearance="link"
+                                                            size="small"
+                                                            onClick={() => setActiveFormTab('administrativo')}
+                                                        >
+                                                            Ir a Administrativo
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {!cfg.grupos.includes('especificaciones') && !cfg.grupos.includes('pantalla') && !cfg.grupos.includes('toner') && !cfg.grupos.includes('estabilizador') && (
                                         <p className="text-xs text-gray-500">
                                             No se requieren especificaciones adicionales para este tipo de bien.
                                         </p>
@@ -1048,8 +1117,12 @@ const DrawerBien = ({
                                     <Field
                                         label="Código TI Interno"
                                         hint={esContextoEstacion
-                                            ? 'Estación destino precargada para este monitor.'
-                                            : 'Identifica la estación o equipo. Puedes elegir una estación existente o escribir una nueva.'}
+                                            ? (formData.tipo_equipo === 'Estabilizador'
+                                                ? 'Estación destino precargada para este estabilizador.'
+                                                : 'Estación destino precargada para este monitor.')
+                                            : formData.tipo_equipo === 'Estabilizador'
+                                                ? 'Código TI de la estación a la que pertenece el estabilizador (opcional).'
+                                                : 'Identifica la estación o equipo. Puedes elegir una estación existente o escribir una nueva.'}
                                     >
                                         <Input
                                             name="codigo_ti"

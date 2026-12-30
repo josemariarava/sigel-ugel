@@ -8,7 +8,8 @@ import {
     TvRegular,
     PhoneTabletRegular,
     DesktopKeyboardRegular,
-    ProjectionScreenRegular
+    ProjectionScreenRegular,
+    PlugConnectedRegular
 } from '@fluentui/react-icons'
 import {
     Table,
@@ -48,7 +49,8 @@ const tipoIcono = (tipo) => {
         Cámara: <CameraRegular className="text-teal-500" />,
         Tablet: <PhoneTabletRegular className="text-black" />,
         Desktop: <DesktopKeyboardRegular className="text-orange-500" />,
-        Proyector: <ProjectionScreenRegular className="text-green-500" />
+        Proyector: <ProjectionScreenRegular className="text-green-500" />,
+        Estabilizador: <PlugConnectedRegular className="text-amber-600" />
     }
     return map[tipo] || null
 }
@@ -138,8 +140,17 @@ const BienesTable = ({
     onDetailClick,
     mostrarTipo = true,
     mostrarSituacionImpresoras = false,
-    situacionImpresoras = {}
+    situacionImpresoras = {},
+    esEstabilizadores = false
 }) => {
+    const resumenEstabilizador = (bien) => {
+        const partes = []
+        if (bien.capacidad) partes.push(bien.capacidad)
+        if (bien.numero_salidas !== null && bien.numero_salidas !== undefined && bien.numero_salidas !== '') {
+            partes.push(`${bien.numero_salidas} ${Number(bien.numero_salidas) === 1 ? 'salida' : 'salidas'}`)
+        }
+        return partes.join(' · ')
+    }
     return (
         <div className="overflow-x-auto">
             <Table className="w-full">
@@ -158,12 +169,15 @@ const BienesTable = ({
                         <TableHeaderCell><span className="font-semibold">Marca / Modelo</span></TableHeaderCell>
                         <TableHeaderCell className="hidden sm:table-cell"><span className="font-semibold">Código Patrimonial</span></TableHeaderCell>
                         <TableHeaderCell className="hidden sm:table-cell"><span className="font-semibold">Serie</span></TableHeaderCell>
+                        {esEstabilizadores && (
+                            <TableHeaderCell className="hidden md:table-cell"><span className="font-semibold">Capacidad / Salidas</span></TableHeaderCell>
+                        )}
                         <TableHeaderCell className="hidden md:table-cell"><span className="font-semibold">Condición</span></TableHeaderCell>
                         <TableHeaderCell><span className="font-semibold">Estado</span></TableHeaderCell>
                         {mostrarSituacionImpresoras && (
                             <TableHeaderCell className="hidden md:table-cell"><span className="font-semibold">Asignado a</span></TableHeaderCell>
                         )}
-                        {mostrarSituacionImpresoras && (
+                        {mostrarSituacionImpresoras && !esEstabilizadores && (
                             <TableHeaderCell className="hidden md:table-cell"><span className="font-semibold">Tóner</span></TableHeaderCell>
                         )}
                         <TableHeaderCell className="hidden md:table-cell"><span className="font-semibold">Código TI</span></TableHeaderCell>
@@ -202,6 +216,20 @@ const BienesTable = ({
                                     </span>
                                 </TableCell>
                                 <TableCell className="hidden sm:table-cell font-mono text-xs">{bien.serie || '-'}</TableCell>
+                                {esEstabilizadores && (
+                                    <TableCell className="hidden md:table-cell">
+                                        {resumenEstabilizador(bien) ? (
+                                            <span
+                                                className="text-xs text-gray-700"
+                                                title={[bien.capacidad, bien.numero_salidas !== null && bien.numero_salidas !== undefined ? `${bien.numero_salidas} salidas` : null, bien.voltaje_proteccion].filter(Boolean).join(' · ')}
+                                            >
+                                                {resumenEstabilizador(bien)}
+                                            </span>
+                                        ) : (
+                                            <span className="text-xs text-gray-300">—</span>
+                                        )}
+                                    </TableCell>
+                                )}
                                 <TableCell className="hidden md:table-cell">
                                     <span className={condicionBadge(bien.condicion)}>
                                         {bien.condicion}
@@ -217,7 +245,7 @@ const BienesTable = ({
                                         <AsignacionCelda situacion={situacionImpresoras?.[bien.id]} />
                                     </TableCell>
                                 )}
-                                {mostrarSituacionImpresoras && (
+                                {mostrarSituacionImpresoras && !esEstabilizadores && (
                                     <TableCell className="hidden md:table-cell">
                                         <TonerCelda bien={bien} situacion={situacionImpresoras?.[bien.id]} />
                                     </TableCell>

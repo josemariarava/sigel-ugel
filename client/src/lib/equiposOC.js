@@ -22,6 +22,7 @@ const ETIQUETAS_TIPO = {
     Diadema: ['Diadema', 'Diademas'],
     Router: ['Router', 'Routers'],
     Switch: ['Switch', 'Switches'],
+    Estabilizador: ['Estabilizador', 'Estabilizadores'],
     Otro: ['Otro', 'Otros']
 }
 
@@ -35,7 +36,10 @@ const CAMPOS_BUSQUEDA_EQUIPO = [
     'modelo',
     'codigo_patrimonial',
     'serie',
-    'codigo_ti'
+    'codigo_ti',
+    'capacidad',
+    'numero_salidas',
+    'voltaje_proteccion'
 ]
 
 export const normalizarCodigoOC = (codigo) => normalizeTexto(codigo).replace(/\s+/g, ' ')

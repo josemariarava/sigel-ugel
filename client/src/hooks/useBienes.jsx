@@ -31,7 +31,8 @@ import {
     cumpleFiltroOCBien,
     esVisibleEnVista,
     resolverContextoRegistro,
-    getDestinoTipo
+    getDestinoTipo,
+    getTipoLabel
 } from '../lib/bienesTipos'
 import {
     Toast,
@@ -72,11 +73,18 @@ const emptyForm = {
     tipo_almacenamiento: '',
     sistema_operativo: '',
     direccion_mac: '',
-    tamano_pantalla: ''
+    tamano_pantalla: '',
+    capacidad: '',
+    numero_salidas: '',
+    voltaje_proteccion: ''
 }
 
 const safeParseFloat = (val) => (val !== '' && val != null ? parseFloat(val) : null)
 const safeParseInt = (val) => (val !== '' && val != null ? parseInt(val) : null)
+const parsearSeriesManuales = (valor) => String(valor || '')
+    .split(/[\n,]+/)
+    .map(s => s.trim())
+    .filter(Boolean)
 const generarSerieUnica = () => {
     const rnd = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID().slice(0, 8)
@@ -108,6 +116,12 @@ function getCached(key, ttl) {
 
 function setCache(key, data) {
     cache.set(key, { data, timestamp: Date.now() })
+}
+
+function invalidarCacheBienes() {
+    for (const key of cache.keys()) {
+        if (key.startsWith('bienes_') || key === 'stats') cache.delete(key)
+    }
 }
 
 const CONFLICTOS_VACIOS = { duros: [], blandos: [], asociacion: [] }
@@ -457,7 +471,7 @@ const useBienes = () => {
             setBienes([])
             cargarEquiposOC(gen)
         } else {
-            cargarBienesPorCategoria(activeTab, gen)
+            cargarBienesPorCategoria(activeTab, false, gen)
         }
     }, [activeTab, busquedaActiva])
 
@@ -519,7 +533,7 @@ const useBienes = () => {
             if (cached) {
                 setBienes(cached)
                 setLoading(false)
-                if (tab === 'impresoras') {
+                if (tab === 'impresoras' || tab === 'estabilizadores') {
                     cargarSituacionImpresoras(cached)
                 } else {
                     situacionGenRef.current++
@@ -551,7 +565,7 @@ const useBienes = () => {
             if (gen && gen !== loadGenRef.current) return
             setCache(cacheKey, data || [])
             setBienes(data || [])
-            if (tab === 'impresoras') {
+            if (tab === 'impresoras' || tab === 'estabilizadores') {
                 cargarSituacionImpresoras(data || [])
             } else {
                 situacionGenRef.current++
@@ -597,6 +611,7 @@ const useBienes = () => {
     }
 
     const loadStats = async (forceRefresh = false) => {
+        if (forceRefresh) invalidarCacheBienes()
         const cacheKey = 'stats'
         if (!forceRefresh) {
             const cached = getCached(cacheKey, TTL)
@@ -803,37 +818,156 @@ const useBienes = () => {
     }
 
     const handleRegistrarCompraEquipo = async ({ compraForm, detalles, compraMode, selectedExistingCompra }) => {
-        if (!compraForm.orden_compra) {
+        const ordenCompra = String(compraForm.orden_compra || '').trim()
+        if (compraMode === 'existente' && !selectedExistingCompra) {
+            mostrarToast('Selecciona una orden de compra existente', 'error')
+            throw new Error('Validation failed')
+        }
+        if (!ordenCompra) {
             mostrarToast('La orden de compra es obligatoria', 'error')
             throw new Error('Validation failed')
         }
-        if (detalles.length === 0 || detalles.every(d => !d.serie)) {
-            mostrarToast('Agrega al menos un equipo con número de serie', 'error')
+        if (!Array.isArray(detalles) || detalles.length === 0) {
+            mostrarToast('Agrega al menos un equipo', 'error')
             throw new Error('Validation failed')
         }
+
+        const tiposComputo = ['Laptop', 'Desktop', 'CPU', 'All-in-One', 'Tablet']
+        const tiposConMac = [...tiposComputo, 'Router', 'Switch']
+        const seriesVistas = new Set()
+        const patrimonialesVistos = new Set()
+        const detallesNormalizados = []
+
+        for (const detalle of detalles) {
+            const tipo = String(detalle.tipo_equipo || '').trim()
+            const serie = String(detalle.serie || '').trim()
+            const etiqueta = String(detalle.modelo || detalle.marca || serie || 'un equipo').trim()
+
+            if (!tipo) {
+                mostrarToast('Todos los equipos deben tener tipo de equipo', 'error')
+                throw new Error('Validation failed')
+            }
+            if (!serie) {
+                mostrarToast('Todos los equipos deben tener número de serie', 'error')
+                throw new Error('Validation failed')
+            }
+            const serieKey = serie.toLowerCase()
+            if (seriesVistas.has(serieKey)) {
+                mostrarToast(`Serie duplicada en el formulario: "${serie}".`, 'error')
+                throw new Error('Validation failed')
+            }
+            seriesVistas.add(serieKey)
+
+            const codigoPatrimonial = String(detalle.codigo_patrimonial || '').trim()
+            if (codigoPatrimonial) {
+                const cpKey = codigoPatrimonial.toLowerCase()
+                if (patrimonialesVistos.has(cpKey)) {
+                    mostrarToast(`Código patrimonial duplicado en el formulario: "${codigoPatrimonial}".`, 'error')
+                    throw new Error('Validation failed')
+                }
+                patrimonialesVistos.add(cpKey)
+            }
+
+            const costoRaw = String(detalle.costo_unitario ?? '').trim()
+            if (costoRaw !== '') {
+                const costo = Number(costoRaw)
+                if (!Number.isFinite(costo) || costo < 0) {
+                    mostrarToast(`El costo unitario de ${etiqueta} debe ser mayor o igual a 0`, 'error')
+                    throw new Error('Validation failed')
+                }
+            }
+
+            const esComputo = tiposComputo.includes(tipo)
+            const usaMac = tiposConMac.includes(tipo)
+            const esMonitor = tipo === 'Monitor'
+            const esEstabilizador = tipo === 'Estabilizador'
+            const marca = String(detalle.marca || '').trim()
+            const modelo = String(detalle.modelo || '').trim()
+            const macRaw = String(detalle.direccion_mac || '').trim()
+            const salidasRaw = String(detalle.numero_salidas ?? '').trim()
+            let numeroSalidas = null
+            if (esEstabilizador && salidasRaw !== '') {
+                const salidas = Number(salidasRaw)
+                if (!Number.isInteger(salidas) || salidas < 0) {
+                    mostrarToast(`El número de salidas de ${etiqueta} debe ser un entero mayor o igual a 0`, 'error')
+                    throw new Error('Validation failed')
+                }
+                numeroSalidas = salidas
+            }
+
+            detallesNormalizados.push({
+                tipo_equipo: tipo,
+                marca_id: detalle.marca_id || null,
+                modelo_id: detalle.modelo_id || null,
+                marca: marca || null,
+                modelo: modelo || null,
+                serie,
+                codigo_patrimonial: codigoPatrimonial || null,
+                costo_unitario: costoRaw === '' ? null : Number(costoRaw),
+                procesador: esComputo ? (String(detalle.procesador || '').trim() || null) : null,
+                ram: esComputo ? (String(detalle.ram || '').trim() || null) : null,
+                almacenamiento: esComputo ? (String(detalle.almacenamiento || '').trim() || null) : null,
+                tipo_almacenamiento: esComputo ? (String(detalle.tipo_almacenamiento || '').trim() || null) : null,
+                sistema_operativo: esComputo ? (String(detalle.sistema_operativo || '').trim() || null) : null,
+                tamano_pantalla: esMonitor ? (String(detalle.tamano_pantalla || '').trim() || null) : null,
+                direccion_mac: usaMac && macRaw ? formatearMac(macRaw) : null,
+                capacidad: esEstabilizador ? (String(detalle.capacidad || '').trim() || null) : null,
+                numero_salidas: numeroSalidas,
+                voltaje_proteccion: esEstabilizador ? (String(detalle.voltaje_proteccion || '').trim() || null) : null,
+                condicion: detalle.condicion || 'Bueno',
+                other: String(detalle.other || '').trim() || null,
+                ubicacion: String(detalle.ubicacion || '').trim() || null
+            })
+        }
+
+        const seriesList = detallesNormalizados.map(d => d.serie)
+        const codigosList = detallesNormalizados.map(d => d.codigo_patrimonial).filter(Boolean)
 
         try {
             setLoading(true)
 
+            const { data: seriesExistentes, error: errSeries } = await supabase
+                .from('bienes')
+                .select('serie')
+                .in('serie', seriesList)
+            if (errSeries) throw errSeries
+            if (seriesExistentes && seriesExistentes.length > 0) {
+                mostrarToast(`La serie "${seriesExistentes[0].serie}" ya existe en la base de datos.`, 'error')
+                throw new Error('Validation failed')
+            }
+
+            if (codigosList.length > 0) {
+                const { data: codigosExistentes, error: errCodigos } = await supabase
+                    .from('bienes')
+                    .select('codigo_patrimonial')
+                    .in('codigo_patrimonial', codigosList)
+                if (errCodigos) throw errCodigos
+                if (codigosExistentes && codigosExistentes.length > 0) {
+                    mostrarToast(`El código patrimonial "${codigosExistentes[0].codigo_patrimonial}" ya existe en la base de datos.`, 'error')
+                    throw new Error('Validation failed')
+                }
+            }
+
             let compra
             if (compraMode === 'existente' && selectedExistingCompra) {
-                const { data: existing } = await supabase
+                const { data: existing, error: errExisting } = await supabase
                     .from('compras_equipos')
                     .select('*')
                     .eq('id', selectedExistingCompra)
                     .single()
+                if (errExisting) throw errExisting
                 compra = existing
             } else {
                 const { data: newCompra, error: errCompra } = await supabase
                     .from('compras_equipos')
                     .insert([{
-                        orden_compra: compraForm.orden_compra,
-                        razon_social: compraForm.razon_social || null,
-                        ruc: compraForm.ruc || null,
-                        direccion: compraForm.direccion || null,
-                        mes_calendario: compraForm.mes_calendario || null,
-                        fecha_compra: compraForm.fecha_compra,
-                        observaciones: compraForm.observaciones
+                        orden_compra: ordenCompra,
+                        razon_social: String(compraForm.razon_social || '').trim() || null,
+                        ruc: String(compraForm.ruc || '').trim() || null,
+                        direccion: String(compraForm.direccion || '').trim() || null,
+                        mes_calendario: String(compraForm.mes_calendario || '').trim() || null,
+                        fecha_compra: compraForm.fecha_compra || null,
+                        observaciones: String(compraForm.observaciones || '').trim() || null
                     }])
                     .select()
                     .single()
@@ -841,30 +975,37 @@ const useBienes = () => {
                 compra = newCompra
             }
 
+            const ordenCompraFinal = compra.orden_compra || ordenCompra
+            const observacionCompra = String(compraForm.observaciones || '').trim() || null
             let totalCreados = 0
-            for (const detalle of detalles) {
+
+            for (const detalle of detallesNormalizados) {
                 const { data: detalleCreado, error: errDet } = await supabase
                     .from('compras_equipos_detalles')
                     .insert([{
                         compra_id: compra.id,
                         tipo_equipo: detalle.tipo_equipo,
-                        marca_id: detalle.marca_id || null,
-                        modelo_id: detalle.modelo_id || null,
+                        marca_id: detalle.marca_id,
+                        modelo_id: detalle.modelo_id,
                         marca: detalle.marca,
                         modelo: detalle.modelo,
                         serie: detalle.serie,
-                        codigo_patrimonial: detalle.codigo_patrimonial || null,
+                        codigo_patrimonial: detalle.codigo_patrimonial,
+                        cantidad_pedida: 1,
                         cantidad_recibida: 1,
-                        costo_unitario: safeParseFloat(detalle.costo_unitario),
-                        procesador: detalle.procesador || null,
-                        ram: detalle.ram || null,
-                        almacenamiento: detalle.almacenamiento || null,
-                        tipo_almacenamiento: detalle.tipo_almacenamiento || null,
-                        sistema_operativo: detalle.sistema_operativo || null,
-                        tamano_pantalla: detalle.tamano_pantalla || null,
-                        direccion_mac: detalle.direccion_mac || null,
-                        condicion: detalle.condicion || 'Bueno',
-                        other: detalle.other || null
+                        costo_unitario: detalle.costo_unitario,
+                        procesador: detalle.procesador,
+                        ram: detalle.ram,
+                        almacenamiento: detalle.almacenamiento,
+                        tipo_almacenamiento: detalle.tipo_almacenamiento,
+                        sistema_operativo: detalle.sistema_operativo,
+                        tamano_pantalla: detalle.tamano_pantalla,
+                        direccion_mac: detalle.direccion_mac,
+                        capacidad: detalle.capacidad,
+                        numero_salidas: detalle.numero_salidas,
+                        voltaje_proteccion: detalle.voltaje_proteccion,
+                        condicion: detalle.condicion,
+                        other: detalle.other
                     }])
                     .select()
                     .single()
@@ -877,25 +1018,29 @@ const useBienes = () => {
                     .from('bienes')
                     .insert([{
                         tipo_equipo: detalle.tipo_equipo,
-                        marca_id: detalle.marca_id || null,
-                        modelo_id: detalle.modelo_id || null,
+                        marca_id: detalle.marca_id,
+                        modelo_id: detalle.modelo_id,
                         marca: detalle.marca,
                         modelo: detalle.modelo,
                         serie: detalle.serie,
-                        codigo_patrimonial: detalle.codigo_patrimonial || null,
-                        orden_compra: compraForm.orden_compra,
+                        codigo_patrimonial: detalle.codigo_patrimonial,
+                        orden_compra: ordenCompraFinal,
                         compra_equipo_detalle_id: detalleId,
                         estado,
-                        condicion: detalle.condicion || 'Bueno',
-                        valor_compra: safeParseFloat(detalle.costo_unitario),
-                        procesador: detalle.procesador || null,
-                        ram: detalle.ram || null,
-                        almacenamiento: detalle.almacenamiento || null,
-                        tipo_almacenamiento: detalle.tipo_almacenamiento || null,
-                        sistema_operativo: detalle.sistema_operativo || null,
-                        tamano_pantalla: detalle.tamano_pantalla || null,
-                        direccion_mac: detalle.direccion_mac || null,
-                        other: compraForm.observaciones || detalle.other || ''
+                        condicion: detalle.condicion,
+                        valor_compra: detalle.costo_unitario,
+                        procesador: detalle.procesador,
+                        ram: detalle.ram,
+                        almacenamiento: detalle.almacenamiento,
+                        tipo_almacenamiento: detalle.tipo_almacenamiento,
+                        sistema_operativo: detalle.sistema_operativo,
+                        tamano_pantalla: detalle.tamano_pantalla,
+                        direccion_mac: detalle.direccion_mac,
+                        capacidad: detalle.capacidad,
+                        numero_salidas: detalle.numero_salidas,
+                        voltaje_proteccion: detalle.voltaje_proteccion,
+                        ubicacion_almacen: detalle.ubicacion,
+                        other: detalle.other || observacionCompra || null
                     }])
 
                 if (errBien) {
@@ -905,7 +1050,7 @@ const useBienes = () => {
                 totalCreados++
             }
 
-            mostrarToast(`✅ ${totalCreados} equipo(s) agregados a ${formatearCodigoOC(compraForm.orden_compra)}`)
+            mostrarToast(`✅ ${totalCreados} equipo(s) agregados a ${formatearCodigoOC(ordenCompraFinal)}`)
             loadStats(true).catch(err => console.warn('[useBienes]', err))
             cargarBienesPorCategoria(activeTab, true).catch(err => console.warn('[useBienes]', err))
             cargarEquiposOC().catch(err => console.warn('[useBienes]', err))
@@ -1053,6 +1198,9 @@ const useBienes = () => {
                                 sistema_operativo: String(row.sistema_operativo || '').trim() || null,
                                 tamano_pantalla: String(row.tamano_pantalla || '').trim() || null,
                                 direccion_mac: String(row.direccion_mac || '').trim() || null,
+                                capacidad: String(row.capacidad || '').trim() || null,
+                                numero_salidas: safeParseInt(row.numero_salidas),
+                                voltaje_proteccion: String(row.voltaje_proteccion || '').trim() || null,
                                 condicion: String(row.condicion || 'Bueno').trim(),
                                 other: String(row.other || '').trim() || null
                             }])
@@ -1092,6 +1240,9 @@ const useBienes = () => {
                                 sistema_operativo: String(row.sistema_operativo || '').trim() || null,
                                 tamano_pantalla: String(row.tamano_pantalla || '').trim() || null,
                                 direccion_mac: String(row.direccion_mac || '').trim() || null,
+                                capacidad: String(row.capacidad || '').trim() || null,
+                                numero_salidas: safeParseInt(row.numero_salidas),
+                                voltaje_proteccion: String(row.voltaje_proteccion || '').trim() || null,
                                 other: String(row.other || '').trim() || null
                             }])
                         if (errBien) {
@@ -1147,6 +1298,9 @@ const useBienes = () => {
                                 sistema_operativo: String(row.sistema_operativo || '').trim() || null,
                                 tamano_pantalla: String(row.tamano_pantalla || '').trim() || null,
                                 direccion_mac: String(row.direccion_mac || '').trim() || null,
+                                capacidad: String(row.capacidad || '').trim() || null,
+                                numero_salidas: safeParseInt(row.numero_salidas),
+                                voltaje_proteccion: String(row.voltaje_proteccion || '').trim() || null,
                                 other: String(row.other || '').trim() || null
                             }])
                         if (errBien) { errors.push(`Bien ${row.serie}: ${errBien.message}`); continue }
@@ -1171,13 +1325,86 @@ const useBienes = () => {
     const handleRegistrarCompra = async ({ compraForm, detalles, compraMode, selectedExistingCompra }) => {
         if (submittingRef.current) return
 
-        if (!compraForm.orden_compra) {
+        const ordenCompra = String(compraForm.orden_compra || '').trim()
+        if (compraMode === 'existente' && !selectedExistingCompra) {
+            mostrarToast('Selecciona una orden de compra existente', 'error')
+            throw new Error('Validation failed')
+        }
+        if (!ordenCompra) {
             mostrarToast('La orden de compra es obligatoria', 'error')
             throw new Error('Validation failed')
         }
-        if (detalles.length === 0 || detalles.every(d => !d.marca && !d.marca_id)) {
-            mostrarToast('Agrega al menos un detalle con marca', 'error')
+        if (detalles.length === 0) {
+            mostrarToast('Agrega al menos un modelo', 'error')
             throw new Error('Validation failed')
+        }
+
+        for (const detalle of detalles) {
+            const marca = String(detalle.marca || '').trim()
+            const modelo = String(detalle.modelo || '').trim()
+            const pedida = Number(detalle.cantidad_pedida)
+            const recibida = Number(detalle.cantidad_recibida)
+            const etiqueta = modelo || marca || 'un modelo'
+
+            if (!marca || !modelo) {
+                mostrarToast(`Completa la marca y el modelo de ${etiqueta}`, 'error')
+                throw new Error('Validation failed')
+            }
+            if (!Number.isInteger(pedida) || pedida < 1) {
+                mostrarToast(`La Cant. Pedida de ${etiqueta} debe ser un entero mayor o igual a 1`, 'error')
+                throw new Error('Validation failed')
+            }
+            if (!Number.isInteger(recibida) || recibida < 0) {
+                mostrarToast(`La Cant. Recibida de ${etiqueta} debe ser un entero mayor o igual a 0`, 'error')
+                throw new Error('Validation failed')
+            }
+            const costoRaw = String(detalle.costo_unitario ?? '').trim()
+            if (costoRaw !== '') {
+                const costo = Number(costoRaw)
+                if (!Number.isFinite(costo) || costo < 0) {
+                    mostrarToast(`El costo unitario de ${etiqueta} debe ser mayor o igual a 0`, 'error')
+                    throw new Error('Validation failed')
+                }
+            }
+        }
+
+        const detallesConRecibido = detalles
+            .map(detalle => {
+                const recibido = Number(detalle.cantidad_recibida)
+                const manuales = parsearSeriesManuales(detalle.series_manual)
+                return { detalle, recibido, manuales }
+            })
+            .filter(item => item.recibido > 0)
+
+        if (detallesConRecibido.length === 0) {
+            mostrarToast('Agrega al menos un modelo con cantidad recibida mayor a 0', 'error')
+            throw new Error('Validation failed')
+        }
+
+        const seriesGlobales = new Set()
+        for (const item of detallesConRecibido) {
+            const etiqueta = String(item.detalle.modelo || item.detalle.marca || 'un modelo').trim()
+            if (item.manuales.length > 0) {
+                if (item.manuales.length !== item.recibido) {
+                    const detalleError = item.manuales.length < item.recibido
+                        ? `Faltan ${item.recibido - item.manuales.length} series para ${item.recibido} unidades recibidas`
+                        : `La cantidad de series manuales (${item.manuales.length}) supera la Cant. Recibida (${item.recibido})`
+                    mostrarToast(`${detalleError} de ${etiqueta}.`, 'error')
+                    throw new Error('Validation failed')
+                }
+                const setLocal = new Set(item.manuales)
+                if (setLocal.size !== item.manuales.length) {
+                    mostrarToast(`Hay series duplicadas en ${etiqueta}.`, 'error')
+                    throw new Error('Validation failed')
+                }
+                for (const serie of item.manuales) {
+                    if (seriesGlobales.has(serie)) {
+                        mostrarToast(`Serie duplicada en el formulario: "${serie}".`, 'error')
+                        throw new Error('Validation failed')
+                    }
+                    seriesGlobales.add(serie)
+                }
+            }
         }
 
         submittingRef.current = true
@@ -1200,22 +1427,22 @@ const useBienes = () => {
                 const { data: existingByOC } = await supabase
                     .from('compras_toners')
                     .select('*')
-                    .eq('orden_compra', compraForm.orden_compra)
+                    .eq('orden_compra', ordenCompra)
                     .limit(1)
                     .maybeSingle()
 
                 if (existingByOC) {
                     compra = existingByOC
                     wasExisting = true
-                    mostrarToast(`Se reutilizó la orden de compra existente: ${formatearCodigoOC(compraForm.orden_compra)}`, 'info')
+                    mostrarToast(`Se reutilizó la orden de compra existente: ${formatearCodigoOC(ordenCompra)}`, 'info')
                 } else {
                     const { data: newCompra, error: errCompra } = await supabase
                         .from('compras_toners')
                         .insert([{
-                            orden_compra: compraForm.orden_compra,
-                            proveedor: compraForm.proveedor,
-                            fecha_compra: compraForm.fecha_compra,
-                            observaciones: compraForm.observaciones
+                            orden_compra: ordenCompra,
+                            proveedor: String(compraForm.proveedor || '').trim() || null,
+                            fecha_compra: compraForm.fecha_compra || null,
+                            observaciones: String(compraForm.observaciones || '').trim() || null
                         }])
                         .select()
                         .single()
@@ -1225,9 +1452,18 @@ const useBienes = () => {
             }
 
             let globalSerieCounter = 0
-            for (const detalle of detalles) {
-                const recibido = parseInt(detalle.cantidad_recibida) || 0
-                if (recibido === 0) continue
+            for (const { detalle, recibido, manuales: seriesInput } of detallesConRecibido) {
+                const esContenedor = detalle.tipo_equipo === 'Contenedor de Tóner (Residuo)'
+                const marca = String(detalle.marca || '').trim()
+                const modelo = String(detalle.modelo || '').trim()
+                const colorToner = esContenedor ? null : (String(detalle.color_toner || '').trim() || null)
+                const rendimiento = esContenedor ? null : safeParseInt(detalle.rendimiento)
+                const lote = null
+                const fechaVencimiento = null
+                const ubicacion = String(detalle.ubicacion || '').trim() || null
+                const costoUnitario = safeParseFloat(detalle.costo_unitario)
+                const proveedor = String(compraForm.proveedor || '').trim() || null
+                const usarManuales = seriesInput.length > 0
 
                 const { data: detalleCreado, error: errDet } = await supabase
                     .from('compra_detalles')
@@ -1235,15 +1471,15 @@ const useBienes = () => {
                         compra_id: compra.id,
                         marca_id: detalle.marca_id || null,
                         modelo_id: detalle.modelo_id || null,
-                        marca: detalle.marca,
-                        modelo: detalle.modelo,
-                        color_toner: detalle.color_toner,
-                        cantidad_pedida: parseInt(detalle.cantidad_pedida) || 0,
+                        marca,
+                        modelo,
+                        color_toner: colorToner,
+                        cantidad_pedida: Number(detalle.cantidad_pedida),
                         cantidad_recibida: recibido,
-                        costo_unitario: safeParseFloat(detalle.costo_unitario),
-                        lote: detalle.lote,
-                        rendimiento: safeParseInt(detalle.rendimiento),
-                        fecha_vencimiento: detalle.fecha_vencimiento || null
+                        costo_unitario: costoUnitario,
+                        lote,
+                        rendimiento,
+                        fecha_vencimiento: fechaVencimiento
                     }])
                     .select()
                     .single()
@@ -1253,21 +1489,14 @@ const useBienes = () => {
                 const detalleId = detalleCreado.id
                 const bienesData = []
                 const now = Date.now()
-                let seriesInput = []
-                if (detalle.series_manual?.trim()) {
-                    seriesInput = detalle.series_manual.split(/[\n,]+/).map(s => s.trim()).filter(Boolean)
-                }
-                const totalSeries = seriesInput.length > 0 ? seriesInput.length : recibido
+                const totalSeries = recibido
 
                 const seriesEnBatch = new Set()
                 for (let i = 0; i < totalSeries; i++) {
                     globalSerieCounter++
                     const numSerie = String(globalSerieCounter).padStart(3, '0')
-                    const serie = seriesInput.length > 0
-                        ? seriesInput[i]
-                        : detalle.lote
-                            ? `${detalle.lote}-${numSerie}-${now}`
-                            : `${compraForm.orden_compra.replace(/[/\s]/g, '-')}-${numSerie}-${now}`
+                    const serieAuto = `${ordenCompra.replace(/[/\s]/g, '-')}-${numSerie}-${now}`
+                    const serie = usarManuales ? seriesInput[i] : serieAuto
 
                     if (seriesEnBatch.has(serie)) {
                         await supabase.from('compra_detalles').delete().eq('id', detalleId)
@@ -1279,20 +1508,20 @@ const useBienes = () => {
                         tipo_equipo: detalle.tipo_equipo || 'Tóner',
                         marca_id: detalle.marca_id || null,
                         modelo_id: detalle.modelo_id || null,
-                        marca: detalle.marca,
-                        modelo: detalle.modelo,
-                        color_toner: detalle.color_toner,
+                        marca,
+                        modelo,
+                        color_toner: colorToner,
                         serie,
-                        lote: detalle.lote,
-                        rendimiento: safeParseInt(detalle.rendimiento),
-                        orden_compra: compraForm.orden_compra,
-                        proveedor: compraForm.proveedor,
+                        lote,
+                        rendimiento,
+                        orden_compra: ordenCompra,
+                        proveedor,
                         compra_detalle_id: detalleId,
                         estado: 'Disponible',
                         condicion: 'Bueno',
-                        valor_compra: safeParseFloat(detalle.costo_unitario),
-                        ubicacion_almacen: detalle.ubicacion || '',
-                        fecha_vencimiento: detalle.fecha_vencimiento || null,
+                        valor_compra: costoUnitario,
+                        ubicacion_almacen: ubicacion,
+                        fecha_vencimiento: fechaVencimiento,
                         other: compraForm.observaciones || ''
                     })
                 }
@@ -1324,7 +1553,7 @@ const useBienes = () => {
                 await supabase.from('compras_toners').delete().eq('id', compra.id)
             }
 
-            mostrarToast(`✅ ${totalCreados} tóner(es) agregados a ${formatearCodigoOC(compraForm.orden_compra)}`)
+            mostrarToast(`✅ ${totalCreados} consumible(s) agregados a ${formatearCodigoOC(ordenCompra)}`)
             loadStats(true).catch(err => console.warn('[useBienes]', err))
             cargarBienesPorCategoria(activeTab, true).catch(err => console.warn('[useBienes]', err))
             cargarCompras(searchTerm).catch(err => console.warn('[useBienes]', err))
@@ -1929,20 +2158,21 @@ const useBienes = () => {
         setOpenDrawer(true)
     }
 
-    const abrirNuevoMonitorEstacion = (codigoTi) => {
+    const abrirNuevoBienEstacion = (codigoTi, tipo = 'Monitor') => {
         const codigo = String(codigoTi || '').trim()
+        const tipoValido = tipo === 'Estabilizador' ? 'Estabilizador' : 'Monitor'
         if (!codigo) return
         const contexto = {
             modo: 'estacion',
             grupo: 'estaciones',
-            grupoLabel: 'Monitor',
-            tipoInicial: 'Monitor',
+            grupoLabel: tipoValido,
+            tipoInicial: tipoValido,
             subtipos: [],
             codigoTi: codigo
         }
         const base = {
             ...emptyForm,
-            tipo_equipo: 'Monitor',
+            tipo_equipo: tipoValido,
             codigo_ti: codigo,
             estado: 'Activo',
             condicion: 'Bueno'
@@ -1957,6 +2187,9 @@ const useBienes = () => {
         setFormData(base)
         setOpenDrawer(true)
     }
+
+    const abrirNuevoMonitorEstacion = (codigoTi) => abrirNuevoBienEstacion(codigoTi, 'Monitor')
+    const abrirNuevoEstabilizadorEstacion = (codigoTi) => abrirNuevoBienEstacion(codigoTi, 'Estabilizador')
 
     const handleSubmit = async (opciones = {}) => {
         if (submittingRef.current) return
@@ -2020,7 +2253,8 @@ const useBienes = () => {
                 'color_toner', 'color', 'rendimiento', 'lote',
                 'fecha_vencimiento', 'proveedor', 'ubicacion_almacen', 'other',
                 'procesador', 'ram', 'almacenamiento', 'tipo_almacenamiento',
-                'sistema_operativo', 'direccion_mac', 'tamano_pantalla'
+                'sistema_operativo', 'direccion_mac', 'tamano_pantalla',
+                'capacidad', 'numero_salidas', 'voltaje_proteccion'
             ]
             const sanitized = {}
             safeFields.forEach(k => {
@@ -2040,11 +2274,14 @@ const useBienes = () => {
             if (typeof sanitized.color_toner === 'string') sanitized.color_toner = sanitized.color_toner.trim().slice(0, 50)
             if (typeof sanitized.codigo_patrimonial === 'string') sanitized.codigo_patrimonial = sanitized.codigo_patrimonial.trim().slice(0, 20)
             if (typeof sanitized.codigo_ti === 'string') sanitized.codigo_ti = sanitized.codigo_ti.trim().slice(0, 50)
+            if (typeof sanitized.capacidad === 'string') sanitized.capacidad = sanitized.capacidad.trim().slice(0, 50)
+            if (typeof sanitized.voltaje_proteccion === 'string') sanitized.voltaje_proteccion = sanitized.voltaje_proteccion.trim().slice(0, 100)
             if (typeof sanitized.direccion_mac === 'string' && sanitized.direccion_mac.trim()) {
                 sanitized.direccion_mac = formatearMac(sanitized.direccion_mac)
             }
             const nullableFields = ['fecha_vencimiento', 'valor_compra', 'rendimiento', 'anio_compra', 'codigo_ti', 'color', 'codigo_patrimonial',
                 'color_toner', 'procesador', 'ram', 'almacenamiento', 'tipo_almacenamiento', 'sistema_operativo', 'direccion_mac', 'tamano_pantalla',
+                'capacidad', 'numero_salidas', 'voltaje_proteccion',
                 'ubicacion_almacen', 'proveedor', 'lote', 'other']
             nullableFields.forEach(f => {
                 if (sanitized[f] === '') sanitized[f] = null
@@ -2052,6 +2289,13 @@ const useBienes = () => {
             sanitized.valor_compra = safeParseFloat(formData.valor_compra)
             sanitized.anio_compra = safeParseInt(formData.anio_compra)
             sanitized.rendimiento = safeParseInt(formData.rendimiento)
+            const salidasRaw = String(formData.numero_salidas ?? '').trim()
+            if (salidasRaw === '') {
+                sanitized.numero_salidas = null
+            } else {
+                const salidas = Number(salidasRaw)
+                sanitized.numero_salidas = Number.isInteger(salidas) && salidas >= 0 ? salidas : null
+            }
 
             if (esConsumible) {
                 if (!editMode) {
@@ -2178,10 +2422,11 @@ const useBienes = () => {
                     ? contextoRegistro.codigoTi
                     : (monitorVinculado ? estacionDestino : '')
                 const sufijoDuplicado = opciones.forzarBlandos ? ' (duplicado confirmado)' : ''
+                const etiquetaTipoAgregado = getTipoLabel(sanitized.tipo_equipo) || 'Bien'
 
                 if (!visible && destino) {
                     mostrarToast(
-                        `${etiquetaEstacion ? 'Monitor agregado a la estación' : 'Bien registrado'}${etiquetaEstacion ? ` ${etiquetaEstacion}` : ''}${sufijoDuplicado}. La vista actual lo oculta; puedes abrirlo en ${destino.destinoLabel}.`,
+                        `${etiquetaEstacion ? `${etiquetaTipoAgregado} agregado a la estación` : 'Bien registrado'}${etiquetaEstacion ? ` ${etiquetaEstacion}` : ''}${sufijoDuplicado}. La vista actual lo oculta; puedes abrirlo en ${destino.destinoLabel}.`,
                         'success',
                         {
                             actionLabel: 'Ver en su pestaña',
@@ -2191,7 +2436,7 @@ const useBienes = () => {
                 } else {
                     mostrarToast(
                         etiquetaEstacion
-                            ? `Monitor agregado a la estación ${etiquetaEstacion}${sufijoDuplicado}`
+                            ? `${etiquetaTipoAgregado} agregado a la estación ${etiquetaEstacion}${sufijoDuplicado}`
                             : `Bien registrado correctamente${sufijoDuplicado}`,
                         'success',
                         {
@@ -2311,7 +2556,10 @@ const useBienes = () => {
             tipo_almacenamiento: bien.tipo_almacenamiento || '',
             sistema_operativo: bien.sistema_operativo || '',
             direccion_mac: bien.direccion_mac || '',
-            tamano_pantalla: bien.tamano_pantalla || ''
+            tamano_pantalla: bien.tamano_pantalla || '',
+            capacidad: bien.capacidad || '',
+            numero_salidas: bien.numero_salidas ?? '',
+            voltaje_proteccion: bien.voltaje_proteccion || ''
         })
         if (resolvedMarcaId) {
             const filtrados = modelos.filter(m => String(m.marca_id) === resolvedMarcaId)
@@ -2568,6 +2816,7 @@ const useBienes = () => {
         escaneres: contarTipos(tiposPorTab.escaneres),
         consumibles: contarTipos(categorias.consumibles),
         otros: statsLight.filter(b => !tiposClasificados.includes(b.tipo_equipo) && Boolean(b.tipo_equipo)).length,
+        estabilizadores: contarTipos(tiposPorTab.estabilizadores),
         perifericosDetalle: Object.fromEntries(perifericosSinMonitor.map(tipo => [tipo, contarTipos([tipo])])),
         impresorasDetalle: Object.fromEntries(tiposPorTab.impresoras.map(tipo => [tipo, contarTipos([tipo])])),
         otrosDetalle: Object.fromEntries(TIPOS_OTROS.map(tipo => [tipo, contarTipos([tipo])])),
@@ -2598,6 +2847,9 @@ const useBienes = () => {
                 'Sistema Operativo': bien.sistema_operativo || '',
                 'Dirección MAC': bien.direccion_mac || '',
                 'Tamaño Pantalla': bien.tamano_pantalla || '',
+                'Capacidad': bien.capacidad || '',
+                'Número de Salidas': bien.numero_salidas ?? '',
+                'Voltaje/Protección': bien.voltaje_proteccion || '',
                 'Color Tóner': bien.color_toner || '',
                 'Rendimiento': bien.rendimiento || '',
                 'Lote': bien.lote || '',
@@ -2614,8 +2866,9 @@ const useBienes = () => {
                 { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 12 },
                 { wch: 22 }, { wch: 12 }, { wch: 16 }, { wch: 18 },
                 { wch: 22 }, { wch: 20 }, { wch: 14 }, { wch: 14 },
-                { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 20 },
-                { wch: 20 }, { wch: 30 }
+                { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 14 },
+                { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 18 },
+                { wch: 18 }, { wch: 20 }, { wch: 20 }, { wch: 30 }
             ]
 
             const wb = utils.book_new()
@@ -2635,6 +2888,7 @@ const useBienes = () => {
         openDrawer, setOpenDrawer,
         editMode, selectedBien,
         contextoRegistro, abrirNuevoBien, abrirNuevoMonitorEstacion,
+        abrirNuevoBienEstacion, abrirNuevoEstabilizadorEstacion,
         codigosEstacion,
         activeTab, setActiveTab,
         marcas, modelos, modelosFiltrados,
