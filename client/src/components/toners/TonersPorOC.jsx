@@ -13,7 +13,7 @@ import {
 import { formatearCodigoOC } from '../../lib/ordenCompra'
 import { getEstadoStock, normalizarNombreAsignado } from '../../lib/consumiblesOC'
 
-const MAX_ITEMS_VISIBLES = 3
+const MAX_ITEMS_VISIBLES = 1
 
 const TonersPorOC = ({
     compras,
@@ -164,7 +164,11 @@ const TonersPorOC = ({
                                             toggleExpandida(compra.id)
                                         }}
                                     >
-                                        {expandida ? 'Ver menos' : `Ver los ${itemsRestantes} ítems restantes`}
+                                        {expandida
+                                            ? 'Ver menos'
+                                            : itemsRestantes === 1
+                                                ? 'Ver el 1 ítem restante'
+                                                : `Ver los ${itemsRestantes} ítems restantes`}
                                     </Button>
                                 )}
                             </div>
