@@ -1,6 +1,7 @@
 export const GRUPOS = {
     especificaciones: ['procesador', 'ram', 'almacenamiento', 'tipo_almacenamiento', 'sistema_operativo', 'direccion_mac'],
     pantalla: ['tamano_pantalla'],
+    estabilizador: ['capacidad', 'numero_salidas', 'voltaje_proteccion', 'ubicacion_almacen'],
     toner: ['color_toner', 'rendimiento', 'lote', 'fecha_vencimiento', 'proveedor', 'ubicacion_almacen']
 }
 
@@ -23,6 +24,7 @@ export const CAMPOS_POR_TIPO = {
     Diadema: { grupos: [], color: true, condicion: true },
     Router: { grupos: [], color: true, condicion: true },
     Switch: { grupos: [], color: true, condicion: true },
+    Estabilizador: { grupos: ['estabilizador'], color: false, condicion: true },
     'Tóner': {
         grupos: ['toner'],
         color: false,

@@ -129,6 +129,24 @@ export default function DrawerDetalleEquipo({ open, onClose, equipo, onEdit, onD
                                 <p className="font-medium mt-0.5">{equipo.sistema_operativo}</p>
                             </div>
                         )}
+                        {equipo.capacidad && (
+                            <div>
+                                <span className="text-gray-400 uppercase tracking-wider text-[10px]">Capacidad</span>
+                                <p className="font-medium mt-0.5">{equipo.capacidad}</p>
+                            </div>
+                        )}
+                        {equipo.numero_salidas !== null && equipo.numero_salidas !== undefined && equipo.numero_salidas !== '' && (
+                            <div>
+                                <span className="text-gray-400 uppercase tracking-wider text-[10px]">Salidas</span>
+                                <p className="font-medium mt-0.5">{equipo.numero_salidas}</p>
+                            </div>
+                        )}
+                        {equipo.voltaje_proteccion && (
+                            <div>
+                                <span className="text-gray-400 uppercase tracking-wider text-[10px]">Voltaje / Protección</span>
+                                <p className="font-medium mt-0.5">{equipo.voltaje_proteccion}</p>
+                            </div>
+                        )}
                     </div>
                 </Card>
 

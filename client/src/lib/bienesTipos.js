@@ -9,6 +9,7 @@ export const TIPOS_POR_TAB = {
     monitores: ['Monitor'],
     teclados: ['Teclado'],
     perifericos: ['Cámara', 'Webcam', 'Mouse', 'Parlantes', 'Diadema', 'Router', 'Switch'],
+    estabilizadores: ['Estabilizador'],
     consumibles: TIPOS_CONSUMIBLES
 }
 
@@ -20,6 +21,7 @@ export const CATEGORIAS = {
     computo: ['Laptop', 'Desktop', 'CPU', 'Tablet', 'All-in-One'],
     impresoras: ['Impresora', 'Multifuncional', 'Proyector', 'Escáner'],
     perifericos: ['Monitor', 'Teclado', 'Mouse', 'Parlantes', 'Diadema', 'Webcam', 'Cámara', 'Router', 'Switch'],
+    estabilizadores: ['Estabilizador'],
     consumibles: TIPOS_CONSUMIBLES,
     otros: []
 }
@@ -43,6 +45,7 @@ const TIPO_LABELS = {
     Diadema: 'Diadema',
     Router: 'Router',
     Switch: 'Switch',
+    Estabilizador: 'Estabilizador',
     'Tóner': 'Tóner',
     'Contenedor de Tóner (Residuo)': 'Contenedor de Tóner (Residuo)',
     Cartucho: 'Cartucho',
@@ -60,6 +63,7 @@ const TAB_LABELS = {
     monitores: 'Monitores',
     teclados: 'Teclados',
     perifericos: 'Periféricos',
+    estabilizadores: 'Estabilizadores',
     consumibles: 'Consumibles',
     otros: 'Otros'
 }
@@ -108,6 +112,12 @@ export const GRUPOS_TIPOS = [
             { value: 'Diadema', label: 'Diadema' },
             { value: 'Router', label: 'Router' },
             { value: 'Switch', label: 'Switch' }
+        ]
+    },
+    {
+        label: 'Protección Eléctrica',
+        options: [
+            { value: 'Estabilizador', label: 'Estabilizador' }
         ]
     },
     {
@@ -167,6 +177,7 @@ export function getDestinoLabel(tipo) {
     if (TIPOS_POR_TAB.proyectores.includes(tipo)) return 'Proyectores'
     if (TIPOS_POR_TAB.monitores.includes(tipo)) return 'Monitores'
     if (TIPOS_POR_TAB.teclados.includes(tipo)) return 'Teclados'
+    if (TIPOS_POR_TAB.estabilizadores.includes(tipo)) return 'Estabilizadores'
     if (TIPOS_OTROS.includes(tipo)) return `Otros › ${getChipLabel(tipo)}`
     return 'Otros'
 }
@@ -256,7 +267,10 @@ export function coincideBusquedaBien(bien, searchTerm) {
         bien?.modelo,
         bien?.codigo_patrimonial,
         bien?.serie,
-        bien?.codigo_ti
+        bien?.codigo_ti,
+        bien?.capacidad,
+        bien?.numero_salidas,
+        bien?.voltaje_proteccion
     ].some(valor => String(valor ?? '').toLowerCase().includes(term))
 }
 

@@ -347,6 +347,7 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                 ) : (
                     toners.map((detalle) => {
                         const totalGrupo = (detalle.toners || []).length
+                        const tipoDetalle = detalle.toners?.[0]?.tipo_equipo || detalle.tipo_equipo || ''
                         const nombreConsumible = [detalle.marca, detalle.modelo, detalle.color_toner]
                             .filter(Boolean)
                             .join(' · ')
@@ -360,8 +361,10 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                                 {detalle.color_toner && (
                                     <span className="text-xs uppercase text-gray-400">{detalle.color_toner}</span>
                                 )}
-                                {detalle.tipo_equipo && detalle.tipo_equipo !== 'Tóner' && (
-                                    <Badge appearance="tint" color="warning" size="small">{detalle.tipo_equipo}</Badge>
+                                {tipoDetalle && tipoDetalle !== 'Tóner' && (
+                                    <Badge appearance="tint" color="warning" size="small">
+                                        {tipoDetalle === 'Contenedor de Tóner (Residuo)' ? 'Contenedor' : tipoDetalle}
+                                    </Badge>
                                 )}
                                 <span className="ml-auto text-xs text-gray-500">
                                     {detalle.cantidad_recibida} unidades
@@ -485,6 +488,8 @@ const DetalleOCDrawer = ({ open, onClose, compra, toners, onEditToner, onDeleteT
                                                 <TableCell className="text-xs">
                                                     {toner.tipo_equipo === 'Contenedor de Tóner (Residuo)' ? (
                                                         <Badge appearance="tint" color="warning" size="small">Contenedor</Badge>
+                                                    ) : toner.tipo_equipo === 'Cartucho' ? (
+                                                        <Badge appearance="tint" color="brand" size="small">Cartucho</Badge>
                                                     ) : (
                                                         <span className="text-gray-400">Tóner</span>
                                                     )}

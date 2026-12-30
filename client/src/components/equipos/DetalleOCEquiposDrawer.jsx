@@ -318,7 +318,14 @@ const DetalleOCEquiposDrawer = ({ open, onClose, compra, equipos, onEditEquipo, 
                                                     {equipo.condicion || '—'}
                                                 </TableCell>
                                                 <TableCell className="text-xs text-gray-500 max-w-[200px] truncate">
-                                                    {[equipo.procesador, equipo.ram, equipo.almacenamiento].filter(Boolean).join(' | ') || '—'}
+                                                    {(equipo.tipo_equipo === 'Estabilizador'
+                                                        ? [
+                                                            equipo.capacidad,
+                                                            equipo.numero_salidas !== null && equipo.numero_salidas !== undefined ? `${equipo.numero_salidas} salidas` : null,
+                                                            equipo.voltaje_proteccion
+                                                        ]
+                                                        : [equipo.procesador, equipo.ram, equipo.almacenamiento]
+                                                    ).filter(Boolean).join(' | ') || '—'}
                                                 </TableCell>
                                                 <TableCell>
                                                     <div className="flex gap-1">

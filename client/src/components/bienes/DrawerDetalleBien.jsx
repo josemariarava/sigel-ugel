@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Button, Drawer, DrawerHeader, DrawerHeaderTitle, DrawerBody, DrawerFooter, Card, Badge, Spinner } from '@fluentui/react-components'
-import { DismissRegular, EditRegular, DeleteRegular, LaptopRegular, DesktopRegular, PrintRegular, TvRegular, CameraRegular, PhoneTabletRegular, DesktopKeyboardRegular, ProjectionScreenRegular, DocumentRegular } from '@fluentui/react-icons'
+import { DismissRegular, EditRegular, DeleteRegular, LaptopRegular, DesktopRegular, PrintRegular, TvRegular, CameraRegular, PhoneTabletRegular, DesktopKeyboardRegular, ProjectionScreenRegular, DocumentRegular, PlugConnectedRegular } from '@fluentui/react-icons'
 import { supabase } from '../../lib/supabaseClient'
 import { formatearCodigoOC } from '../../lib/ordenCompra'
 
@@ -31,7 +31,8 @@ const tipoIcono = (tipo) => {
         Monitor: <TvRegular className="text-green-500" />,
         Cámara: <CameraRegular className="text-teal-500" />,
         Escáner: <DocumentRegular className="text-blue-500" />,
-        Multifuncional: <PrintRegular className="text-purple-500" />
+        Multifuncional: <PrintRegular className="text-purple-500" />,
+        Estabilizador: <PlugConnectedRegular className="text-amber-600" />
     }
     return map[tipo] || <DocumentRegular className="text-gray-500" />
 }
@@ -190,6 +191,30 @@ export default function DrawerDetalleBien({ open, onClose, bien, onEdit, onDelet
                             <div>
                                 <span className="text-gray-400 uppercase tracking-wider text-[10px]">S.O.</span>
                                 <p className="font-medium mt-0.5">{bien.sistema_operativo}</p>
+                            </div>
+                        )}
+                        {bien.capacidad && (
+                            <div>
+                                <span className="text-gray-400 uppercase tracking-wider text-[10px]">Capacidad</span>
+                                <p className="font-medium mt-0.5">{bien.capacidad}</p>
+                            </div>
+                        )}
+                        {bien.numero_salidas !== null && bien.numero_salidas !== undefined && bien.numero_salidas !== '' && (
+                            <div>
+                                <span className="text-gray-400 uppercase tracking-wider text-[10px]">Salidas</span>
+                                <p className="font-medium mt-0.5">{bien.numero_salidas}</p>
+                            </div>
+                        )}
+                        {bien.voltaje_proteccion && (
+                            <div>
+                                <span className="text-gray-400 uppercase tracking-wider text-[10px]">Voltaje / Protección</span>
+                                <p className="font-medium mt-0.5">{bien.voltaje_proteccion}</p>
+                            </div>
+                        )}
+                        {bien.ubicacion_almacen && (
+                            <div>
+                                <span className="text-gray-400 uppercase tracking-wider text-[10px]">Ubicación Almacén</span>
+                                <p className="font-medium mt-0.5">{bien.ubicacion_almacen}</p>
                             </div>
                         )}
                         {bien.anio_compra && (

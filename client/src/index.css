@@ -122,6 +122,46 @@
     color: var(--colorBrandForeground1, #0f6cbd) !important;
 }
 
+.equipos-identificacion-grid {
+    display: grid;
+    width: 100%;
+    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+}
+
+.equipos-identificacion-grid > * {
+    min-width: 0;
+}
+
+/* Fluent UI fija min-width: 250px en Combobox; dentro de columnas estrechas
+   provoca que Marca y Modelo se monten sobre los campos vecinos. */
+.equipos-identificacion-grid .fui-Combobox,
+.equipos-identificacion-grid .fui-Select {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+}
+
+.equipos-identificacion-grid .fui-Combobox__input {
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.equipos-identificacion-grid .fui-Combobox__input::placeholder {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+    .equipos-identificacion-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .animate-fadeIn,
     .animate-float,

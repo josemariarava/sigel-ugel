@@ -8,7 +8,7 @@ const STATIONS_PER_PAGE = 20
 
 const computoTypes = ['Laptop', 'Desktop', 'CPU', 'Tablet', 'All-in-One']
 
-const WorkstationGridView = ({ bienes, handleEdit, handleDelete, onAgregarMonitor, vista = 'tabla' }) => {
+const WorkstationGridView = ({ bienes, handleEdit, handleDelete, onAgregarMonitor, onAgregarEstabilizador, vista = 'tabla' }) => {
     const [stationPage, setStationPage] = useState(1)
     const [selectedStation, setSelectedStation] = useState(null)
     const [pendingEdit, setPendingEdit] = useState(null)
@@ -105,6 +105,10 @@ const WorkstationGridView = ({ bienes, handleEdit, handleDelete, onAgregarMonito
                 onAgregarMonitor={(codigoTi) => {
                     setSelectedStation(null)
                     onAgregarMonitor?.(codigoTi)
+                }}
+                onAgregarEstabilizador={(codigoTi) => {
+                    setSelectedStation(null)
+                    onAgregarEstabilizador?.(codigoTi)
                 }}
             />
         </div>
