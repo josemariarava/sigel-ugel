@@ -23,7 +23,7 @@ import {
     MessageBarBody
 } from '@fluentui/react-components'
 import { TIPOS_CONSUMIBLES } from '../../lib/utils'
-import { getConfigTipo } from '../../lib/bienesConfig'
+import { getConfigTipo, getCamposOcultos } from '../../lib/bienesConfig'
 import { esTipoComputo, estadoCampoDeteccion, resumenBienExistente } from '../../lib/agenteUtils'
 import { getRegistroLabel, getTipoLabel } from '../../lib/bienesTipos'
 import ComboboxTipoBien from './ComboboxTipoBien'
@@ -45,6 +45,16 @@ const CAMBIO_TIPO_CAMPOS = [
     'sistema_operativo', 'direccion_mac', 'tamano_pantalla',
     'color_toner', 'rendimiento', 'lote', 'fecha_vencimiento', 'proveedor', 'ubicacion_almacen'
 ]
+
+const SUBTIPOS_CONSUMIBLES = TIPOS_CONSUMIBLES.map(value => ({ value, label: getTipoLabel(value) }))
+
+const ETIQUETAS_CAMPOS_CONSUMIBLE = {
+    color_toner: 'color',
+    rendimiento: 'rendimiento',
+    lote: 'lote',
+    fecha_vencimiento: 'fecha de vencimiento',
+    proveedor: 'proveedor'
+}
 
 const CampoLabel = ({ nombre, formData, deteccion, children }) => {
     const estado = estadoCampoDeteccion(nombre, formData, deteccion)
@@ -123,6 +133,16 @@ const DrawerBien = ({
     const cfg = getConfigTipo(formData.tipo_equipo)
     const esContextoEstacion = !editMode && contextoRegistro?.modo === 'estacion'
     const codigoEstacion = contextoRegistro?.codigoTi || ''
+    const esModoConsumible = TIPOS_CONSUMIBLES.includes(formData.tipo_equipo) ||
+        (!editMode && contextoRegistro?.grupo === 'consumibles')
+    const camposOcultosConsumible = getCamposOcultos(formData.tipo_equipo)
+    const ocultarColorToner = camposOcultosConsumible.includes('color_toner')
+    const ocultarRendimiento = camposOcultosConsumible.includes('rendimiento')
+    const esContenedorResiduo = formData.tipo_equipo === 'Contenedor de Tóner (Residuo)'
+    const mostrarLoteConsumible = editMode && !esContenedorResiduo && Boolean(String(formData.lote ?? '').trim())
+    const mostrarVencimientoConsumible = editMode && !esContenedorResiduo && Boolean(String(formData.fecha_vencimiento ?? '').trim())
+    const mostrarProveedorConsumible = editMode && Boolean(String(formData.proveedor ?? '').trim())
+    const mostrarDetallesConsumible = !ocultarColorToner || !ocultarRendimiento || mostrarLoteConsumible || mostrarVencimientoConsumible
 
     const modoContexto = editMode ? 'tipo' : (contextoRegistro?.modo || 'generico')
     const subtiposContexto = contextoRegistro?.subtipos || []
@@ -137,9 +157,14 @@ const DrawerBien = ({
         ? `Tipo: ${getTipoLabel(formData.tipo_equipo)}`
         : registroLabel
     const tipoLabelActual = formData.tipo_equipo ? getTipoLabel(formData.tipo_equipo) : ''
-    const subtituloCabecera = editMode
-        ? `Edita los datos del bien patrimonial${tipoLabelActual ? ` · ${tipoLabelActual}` : ''}`
-        : `${registroLabel}${esContextoEstacion ? ` · Estación: ${codigoEstacion}` : ''}`
+    const tituloPrincipal = esModoConsumible
+        ? `${editMode ? 'Editar Consumible' : 'Registrando Consumible'}${tipoLabelActual ? ` · ${tipoLabelActual}` : ''}`
+        : (editMode ? 'Editar Registro Patrimonial' : 'Añadir Nuevo Bien al Sistema')
+    const subtituloCabecera = esModoConsumible
+        ? (editMode ? 'Edita los datos del consumible' : 'Registro individual sin orden de compra')
+        : editMode
+            ? `Edita los datos del bien patrimonial${tipoLabelActual ? ` · ${tipoLabelActual}` : ''}`
+            : `${registroLabel}${esContextoEstacion ? ` · Estación: ${codigoEstacion}` : ''}`
 
     const faltantesAdmin = []
     if (!String(formData.codigo_patrimonial || '').trim()) faltantesAdmin.push('codigo_patrimonial')
@@ -245,7 +270,12 @@ const DrawerBien = ({
             setCambiandoTipo(false)
             return
         }
-        const requiereConfirmacion = Boolean(deteccion) || hayDatosTecnicos()
+        const camposOcultosConDatos = esModoConsumible
+            ? getCamposOcultos(nuevoTipo).filter(c => String(formData[c] ?? '').trim() !== '')
+            : []
+        const requiereConfirmacion = esModoConsumible
+            ? camposOcultosConDatos.length > 0 || Boolean(deteccion)
+            : Boolean(deteccion) || hayDatosTecnicos()
         if (!requiereConfirmacion) {
             handleInputChange({ target: { name: 'tipo_equipo', value: nuevoTipo } })
             setCambiandoTipo(false)
@@ -273,6 +303,12 @@ const DrawerBien = ({
         (deteccion.origen === 'monitor' && tipoPendiente === 'Monitor')
     )
     const cfgTipoPendiente = tipoPendiente ? getConfigTipo(tipoPendiente) : null
+    const esCambioConsumible = esModoConsumible && TIPOS_CONSUMIBLES.includes(tipoPendiente)
+    const etiquetasLimpiadasConsumible = esCambioConsumible && tipoPendiente
+        ? getCamposOcultos(tipoPendiente)
+            .filter(c => String(formData[c] ?? '').trim() !== '')
+            .map(c => ETIQUETAS_CAMPOS_CONSUMIBLE[c] || c)
+        : []
     const preservadosTexto = [
         'marca',
         'modelo',
@@ -314,7 +350,7 @@ const DrawerBien = ({
                 <DrawerHeaderTitle
                     action={
                         <div className="flex items-center gap-1">
-                            {formData.tipo_equipo && !esContextoEstacion && !mostrarComboTipo && (
+                            {formData.tipo_equipo && !esContextoEstacion && !mostrarComboTipo && !esModoConsumible && (
                                 <Button
                                     appearance="subtle"
                                     size="small"
@@ -337,9 +373,8 @@ const DrawerBien = ({
                 >
                     <div>
                         <span className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                            {editMode
-                                ? <><EditRegular /> Editar Registro Patrimonial</>
-                                : <><DocumentAddRegular /> Añadir Nuevo Bien al Sistema</>}
+                            {editMode ? <EditRegular /> : <DocumentAddRegular />}
+                            {tituloPrincipal}
                         </span>
                         <p className="text-xs text-gray-500 mt-0.5">{subtituloCabecera}</p>
                     </div>
@@ -348,22 +383,28 @@ const DrawerBien = ({
 
             <DrawerBody className="p-0 flex flex-col">
                 <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-4">
-                    <TabList selectedValue={activeFormTab} onTabSelect={(_, d) => setActiveFormTab(d.value)}>
-                        <Tab value="datos" icon={<ClipboardRegular />}>Datos del Equipo</Tab>
-                        <Tab value="administrativo" icon={<DocumentBulletListRegular />}>
-                            <span className="inline-flex items-center gap-1.5">
-                                Administrativo
-                                {faltantesAdmin.length > 0 && (
-                                    <span
-                                        className="w-1.5 h-1.5 rounded-full bg-amber-500"
-                                        title="Faltan datos administrativos"
-                                    />
-                                )}
-                            </span>
-                        </Tab>
-                    </TabList>
+                    {esModoConsumible ? (
+                        <TabList selectedValue="datos">
+                            <Tab value="datos" icon={<ClipboardRegular />}>Datos del Consumible</Tab>
+                        </TabList>
+                    ) : (
+                        <TabList selectedValue={activeFormTab} onTabSelect={(_, d) => setActiveFormTab(d.value)}>
+                            <Tab value="datos" icon={<ClipboardRegular />}>Datos del Equipo</Tab>
+                            <Tab value="administrativo" icon={<DocumentBulletListRegular />}>
+                                <span className="inline-flex items-center gap-1.5">
+                                    Administrativo
+                                    {faltantesAdmin.length > 0 && (
+                                        <span
+                                            className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                                            title="Faltan datos administrativos"
+                                        />
+                                    )}
+                                </span>
+                            </Tab>
+                        </TabList>
+                    )}
 
-                    {deteccionPendiente && (
+                    {!esModoConsumible && deteccionPendiente && (
                         <MessageBar
                             intent="info"
                             layout="multiline"
@@ -414,7 +455,229 @@ const DrawerBien = ({
                         </div>
                     )}
 
-                    {activeFormTab === 'datos' && (
+                    {esModoConsumible && (
+                        <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col gap-4">
+                            {!editMode && (
+                                <div className="flex flex-col gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-sm font-medium text-gray-800">Subtipo</span>
+                                        <div
+                                            className="flex flex-wrap gap-1.5"
+                                            role="group"
+                                            aria-label="Seleccionar subtipo de consumible"
+                                        >
+                                            {SUBTIPOS_CONSUMIBLES.map(st => {
+                                                const activo = formData.tipo_equipo === st.value
+                                                return (
+                                                    <button
+                                                        key={st.value}
+                                                        type="button"
+                                                        aria-pressed={activo}
+                                                        onClick={() => solicitarCambioTipo(st.value)}
+                                                        className={`px-2.5 py-1 rounded-full text-xs transition-colors ${
+                                                            activo
+                                                                ? 'bg-gray-100 text-gray-800 border border-gray-300 font-medium'
+                                                                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+                                                        }`}
+                                                    >
+                                                        {st.label}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
+                                    </div>
+                                    {!formData.tipo_equipo && (
+                                        <p className="text-xs text-gray-500">
+                                            Selecciona un subtipo para continuar con el registro.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+
+                            {formData.tipo_equipo && (
+                                <>
+                                    <div className="flex flex-col gap-3">
+                                        <SeccionTitulo>Identificación</SeccionTitulo>
+                                        <Divider />
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                            <Field
+                                                label="Marca *"
+                                                hint="Escribe para buscar en el catálogo o ingresa una nueva"
+                                            >
+                                                <ComboboxCatalogo
+                                                    name="marca"
+                                                    value={formData.marca}
+                                                    onChange={handleInputChange}
+                                                    options={marcas}
+                                                    placeholder="Escribe o selecciona una marca..."
+                                                />
+                                            </Field>
+
+                                            <Field
+                                                label="Modelo *"
+                                                hint={formData.marca?.trim()
+                                                    ? 'Escribe para buscar en el catálogo o ingresa uno nuevo'
+                                                    : 'Escribe una marca para habilitar este campo'}
+                                            >
+                                                <ComboboxCatalogo
+                                                    name="modelo"
+                                                    value={formData.modelo}
+                                                    onChange={handleInputChange}
+                                                    options={modelosFiltrados}
+                                                    placeholder={formData.marca?.trim()
+                                                        ? 'Escribe o selecciona un modelo...'
+                                                        : 'Escribe una marca primero'}
+                                                    disabled={!formData.marca?.trim()}
+                                                />
+                                            </Field>
+
+                                            <div ref={serieWrapRef}>
+                                                <Field
+                                                    label={
+                                                        <InfoLabel info="Opcional. Si se deja vacío, se auto-generará una serie (SIN-SERIE-...)">
+                                                            Número de Serie
+                                                        </InfoLabel>
+                                                    }
+                                                    validationMessage={serieMensaje || undefined}
+                                                    validationState={serieMensaje ? 'error' : undefined}
+                                                >
+                                                    <Input
+                                                        name="serie"
+                                                        value={formData.serie || ''}
+                                                        onChange={handleInputChange}
+                                                        onBlur={handleSerieBlur}
+                                                        placeholder="SN-12345XYZ"
+                                                        maxLength={50}
+                                                        style={{ width: '100%' }}
+                                                    />
+                                                </Field>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {mostrarDetallesConsumible && (
+                                        <div className="flex flex-col gap-3">
+                                            <SeccionTitulo>Detalles del consumible</SeccionTitulo>
+                                            <Divider />
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                                {!ocultarColorToner && (
+                                                    <Field label="Color">
+                                                        <Select
+                                                            name="color_toner"
+                                                            value={formData.color_toner || ''}
+                                                            onChange={handleInputChange}
+                                                            style={{ width: '100%' }}
+                                                        >
+                                                            <option value="">Seleccionar color...</option>
+                                                            <option value="Negro">⚫ Negro</option>
+                                                            <option value="Cian">🔵 Cian</option>
+                                                            <option value="Magenta">🔴 Magenta</option>
+                                                            <option value="Amarillo">🟡 Amarillo</option>
+                                                        </Select>
+                                                    </Field>
+                                                )}
+
+                                                {!ocultarRendimiento && (
+                                                    <Field label="Rendimiento (páginas, opcional)">
+                                                        <Input
+                                                            type="number"
+                                                            min="0"
+                                                            name="rendimiento"
+                                                            value={formData.rendimiento || ''}
+                                                            onChange={handleInputChange}
+                                                            placeholder="Ej. 1500"
+                                                            style={{ width: '100%' }}
+                                                        />
+                                                    </Field>
+                                                )}
+
+                                                {mostrarLoteConsumible && (
+                                                    <Field label="Número de Lote">
+                                                        <Input
+                                                            name="lote"
+                                                            value={formData.lote || ''}
+                                                            onChange={handleInputChange}
+                                                            placeholder="Lote de compra"
+                                                            style={{ width: '100%' }}
+                                                        />
+                                                    </Field>
+                                                )}
+
+                                                {mostrarVencimientoConsumible && (
+                                                    <Field label="Fecha de Vencimiento">
+                                                        <Input
+                                                            name="fecha_vencimiento"
+                                                            type="date"
+                                                            value={formData.fecha_vencimiento || ''}
+                                                            onChange={handleInputChange}
+                                                            style={{ width: '100%' }}
+                                                        />
+                                                    </Field>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="flex flex-col gap-3">
+                                        <SeccionTitulo>Stock / Ubicación</SeccionTitulo>
+                                        <Divider />
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                            <Field label="Estado Operativo">
+                                                <Select
+                                                    name="estado"
+                                                    value={formData.estado || ''}
+                                                    onChange={handleInputChange}
+                                                    style={{ width: '100%' }}
+                                                >
+                                                    <option value="Disponible">🔵 Disponible</option>
+                                                    {editMode && <option value="Asignado">🟠 Asignado</option>}
+                                                    {editMode && <option value="Agotado">⚪ Agotado</option>}
+                                                </Select>
+                                            </Field>
+
+                                            <Field label="Ubicación (Almacén)">
+                                                <Select
+                                                    name="ubicacion_almacen"
+                                                    value={formData.ubicacion_almacen || ''}
+                                                    onChange={handleInputChange}
+                                                    style={{ width: '100%' }}
+                                                >
+                                                    <option value="">Seleccionar ubicación...</option>
+                                                    {ambientes.map(a => (
+                                                        <option key={a.id} value={a.nombre}>📍 {a.nombre}</option>
+                                                    ))}
+                                                </Select>
+                                            </Field>
+
+                                            {mostrarProveedorConsumible && (
+                                                <Field label="Proveedor">
+                                                    <Input
+                                                        name="proveedor"
+                                                        value={formData.proveedor || ''}
+                                                        onChange={handleInputChange}
+                                                        placeholder="Nombre del proveedor"
+                                                        style={{ width: '100%' }}
+                                                    />
+                                                </Field>
+                                            )}
+                                        </div>
+
+                                        <Field label="Observaciones (opcional)">
+                                            <Textarea
+                                                name="other"
+                                                value={formData.other || ''}
+                                                onChange={handleInputChange}
+                                                rows={3}
+                                                placeholder="Detalles del consumible, procedencia, incidencias..."
+                                            />
+                                        </Field>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    )}
+
+                    {!esModoConsumible && activeFormTab === 'datos' && (
                         <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col gap-4">
                             {mostrarComboTipo && (
                                 <div className="flex flex-col gap-2">
@@ -763,7 +1026,7 @@ const DrawerBien = ({
                         </div>
                     )}
 
-                    {activeFormTab === 'administrativo' && (
+                    {!esModoConsumible && activeFormTab === 'administrativo' && (
                         <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col gap-4">
                             <div className="flex flex-col gap-3">
                                 <SeccionTitulo>Identificadores</SeccionTitulo>
@@ -857,43 +1120,57 @@ const DrawerBien = ({
 
                 <div className="sticky bottom-0 bg-white border-t border-gray-200 p-4 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-gray-500 min-w-0">
-                        {!formData.tipo_equipo
-                            ? 'Selecciona un tipo de bien.'
-                            : !editMode && faltantesAdmin.length > 0
-                                ? 'Faltan datos administrativos (no bloquean el guardado).'
-                                : ''}
+                        {esModoConsumible
+                            ? (!formData.tipo_equipo ? 'Selecciona un subtipo de consumible.' : '')
+                            : !formData.tipo_equipo
+                                ? 'Selecciona un tipo de bien.'
+                                : !editMode && faltantesAdmin.length > 0
+                                    ? 'Faltan datos administrativos (no bloquean el guardado).'
+                                    : ''}
                     </span>
                     <div className="flex flex-wrap gap-2 justify-end">
                         <Button appearance="secondary" onClick={handleCloseRequest}>Cancelar</Button>
-                        {activeFormTab === 'administrativo' && (
-                            <Button appearance="secondary" onClick={() => setActiveFormTab('datos')}>
-                                Volver a Datos
-                            </Button>
-                        )}
-                        {editMode ? (
+                        {esModoConsumible ? (
                             <Button
                                 appearance="primary"
-                                onClick={() => setShowConfirmSave(true)}
+                                onClick={() => handleSubmit()}
                                 disabled={!formData.tipo_equipo}
                             >
-                                {activeFormTab === 'datos' ? 'Actualizar' : 'Actualizar bien'}
-                            </Button>
-                        ) : activeFormTab === 'datos' ? (
-                            <Button
-                                appearance="primary"
-                                onClick={continuarAAdministrativo}
-                                disabled={!formData.tipo_equipo}
-                            >
-                                Continuar a Administrativo
+                                {editMode ? 'Guardar cambios' : 'Guardar consumible'}
                             </Button>
                         ) : (
-                            <Button
-                                appearance="primary"
-                                onClick={() => setShowConfirmSave(true)}
-                                disabled={!formData.tipo_equipo}
-                            >
-                                Guardar bien
-                            </Button>
+                            <>
+                                {activeFormTab === 'administrativo' && (
+                                    <Button appearance="secondary" onClick={() => setActiveFormTab('datos')}>
+                                        Volver a Datos
+                                    </Button>
+                                )}
+                                {editMode ? (
+                                    <Button
+                                        appearance="primary"
+                                        onClick={() => setShowConfirmSave(true)}
+                                        disabled={!formData.tipo_equipo}
+                                    >
+                                        {activeFormTab === 'datos' ? 'Actualizar' : 'Actualizar bien'}
+                                    </Button>
+                                ) : activeFormTab === 'datos' ? (
+                                    <Button
+                                        appearance="primary"
+                                        onClick={continuarAAdministrativo}
+                                        disabled={!formData.tipo_equipo}
+                                    >
+                                        Continuar a Administrativo
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        appearance="primary"
+                                        onClick={() => setShowConfirmSave(true)}
+                                        disabled={!formData.tipo_equipo}
+                                    >
+                                        Guardar bien
+                                    </Button>
+                                )}
+                            </>
                         )}
                     </div>
                 </div>
@@ -1056,17 +1333,27 @@ const DrawerBien = ({
             <Dialog open={Boolean(tipoPendiente)} onOpenChange={(_, d) => { if (!d.open) cancelarCambioTipo() }}>
                 <DialogSurface>
                     <DialogBody>
-                        <DialogTitle>Cambiar tipo de bien</DialogTitle>
+                        <DialogTitle>{esCambioConsumible ? 'Cambiar subtipo de consumible' : 'Cambiar tipo de bien'}</DialogTitle>
                         <DialogContent>
                             <div className="flex flex-col gap-2 text-sm text-gray-600">
                                 <p>
                                     ¿Cambiar de <strong>{getTipoLabel(formData.tipo_equipo)}</strong> a{' '}
                                     <strong>{getTipoLabel(tipoPendiente)}</strong>?
                                 </p>
-                                <p>
-                                    Se conservarán {preservadosTexto} y los datos administrativos. Solo se limpiarán las
-                                    especificaciones que no correspondan al nuevo tipo.
-                                </p>
+                                {esCambioConsumible ? (
+                                    <p>
+                                        Se conservarán la marca, el modelo, la serie, el estado, la ubicación
+                                        y las observaciones.
+                                        {etiquetasLimpiadasConsumible.length > 0
+                                            ? ` Se limpiarán los campos que no aplican al nuevo subtipo: ${etiquetasLimpiadasConsumible.join(', ')}.`
+                                            : ''}
+                                    </p>
+                                ) : (
+                                    <p>
+                                        Se conservarán {preservadosTexto} y los datos administrativos. Solo se limpiarán las
+                                        especificaciones que no correspondan al nuevo tipo.
+                                    </p>
+                                )}
                                 {deteccion && (
                                     <p>
                                         {deteccionCompatibleConTipo
@@ -1081,7 +1368,7 @@ const DrawerBien = ({
                                 Cancelar
                             </Button>
                             <Button appearance="primary" onClick={confirmarCambioTipo}>
-                                Cambiar tipo
+                                {esCambioConsumible ? 'Cambiar subtipo' : 'Cambiar tipo'}
                             </Button>
                         </DialogActions>
                     </DialogBody>

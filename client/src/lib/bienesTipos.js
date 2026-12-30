@@ -221,7 +221,8 @@ export function resolverContextoRegistro(activeTab, subFiltroTipo = 'todos') {
 
     if (activeTab === 'consumibles') {
         const subtipos = TIPOS_CONSUMIBLES.map(value => ({ value, label: getTipoLabel(value) }))
-        return { modo: 'grupo', grupo: 'consumibles', grupoLabel: 'Consumible', tipoInicial: 'Tóner', subtipos }
+        const tipoInicial = TIPOS_CONSUMIBLES.includes(subFiltroTipo) ? subFiltroTipo : 'Tóner'
+        return { modo: 'grupo', grupo: 'consumibles', grupoLabel: 'Consumible', tipoInicial, subtipos }
     }
 
     if (activeTab === 'otros') {

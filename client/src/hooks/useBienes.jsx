@@ -159,10 +159,11 @@ async function buscarConflictos(datos, excludeId) {
     const asociacion = []
     const existentesVistos = new Map()
 
+    const esConsumible = TIPOS_CONSUMIBLES.includes(datos.tipo_equipo)
     const serie = String(datos.serie || '').trim()
-    const patrimonio = String(datos.codigo_patrimonial || '').trim()
-    const codigoTi = String(datos.codigo_ti || '').trim()
-    const macNormalizada = normalizarMac(datos.direccion_mac)
+    const patrimonio = esConsumible ? '' : String(datos.codigo_patrimonial || '').trim()
+    const codigoTi = esConsumible ? '' : String(datos.codigo_ti || '').trim()
+    const macNormalizada = esConsumible ? '' : normalizarMac(datos.direccion_mac)
     const macValida = macNormalizada.length === 12
 
     const consultas = []
@@ -1354,6 +1355,11 @@ const useBienes = () => {
                         next[k] = ''
                     }
                 })
+                if (esTonerNuevo && !esTonerPrevio) {
+                    ;['codigo_patrimonial', 'codigo_ti', 'anio_compra', 'orden_compra', 'valor_compra'].forEach(k => {
+                        next[k] = ''
+                    })
+                }
                 next.tipo_equipo = value
                 if (esTonerNuevo) {
                     next.condicion = 'Bueno'
@@ -1897,7 +1903,20 @@ const useBienes = () => {
         if (tipoInicial) {
             const esConsumible = TIPOS_CONSUMIBLES.includes(tipoInicial)
             base.estado = esConsumible ? 'Disponible' : 'Activo'
-            if (esConsumible) base.condicion = 'Bueno'
+            if (esConsumible) {
+                base.condicion = 'Bueno'
+                base.anio_compra = null
+                base.codigo_patrimonial = ''
+                base.codigo_ti = null
+                base.orden_compra = ''
+                base.valor_compra = ''
+            }
+        } else if (contexto.grupo === 'consumibles') {
+            base.codigo_patrimonial = ''
+            base.codigo_ti = null
+            base.anio_compra = null
+            base.orden_compra = ''
+            base.valor_compra = ''
         }
 
         setEditMode(false)
@@ -1944,6 +1963,19 @@ const useBienes = () => {
         if (!formData.tipo_equipo) {
             mostrarToast('El tipo de equipo es obligatorio', 'error')
             return
+        }
+
+        const esConsumible = TIPOS_CONSUMIBLES.includes(formData.tipo_equipo)
+        const esContenedorResiduo = formData.tipo_equipo === 'Contenedor de Tóner (Residuo)'
+        if (esConsumible) {
+            if (!String(formData.marca || '').trim()) {
+                mostrarToast('La marca es obligatoria para consumibles', 'error')
+                return
+            }
+            if (!String(formData.modelo || '').trim()) {
+                mostrarToast('El modelo es obligatorio para consumibles', 'error')
+                return
+            }
         }
 
         submittingRef.current = true
@@ -2005,19 +2037,41 @@ const useBienes = () => {
             if (typeof sanitized.marca === 'string') sanitized.marca = sanitized.marca.trim().slice(0, 50)
             if (typeof sanitized.modelo === 'string') sanitized.modelo = sanitized.modelo.trim().slice(0, 50)
             if (typeof sanitized.color === 'string') sanitized.color = sanitized.color.trim().slice(0, 30)
+            if (typeof sanitized.color_toner === 'string') sanitized.color_toner = sanitized.color_toner.trim().slice(0, 50)
             if (typeof sanitized.codigo_patrimonial === 'string') sanitized.codigo_patrimonial = sanitized.codigo_patrimonial.trim().slice(0, 20)
             if (typeof sanitized.codigo_ti === 'string') sanitized.codigo_ti = sanitized.codigo_ti.trim().slice(0, 50)
             if (typeof sanitized.direccion_mac === 'string' && sanitized.direccion_mac.trim()) {
                 sanitized.direccion_mac = formatearMac(sanitized.direccion_mac)
             }
             const nullableFields = ['fecha_vencimiento', 'valor_compra', 'rendimiento', 'anio_compra', 'codigo_ti', 'color', 'codigo_patrimonial',
-                'procesador', 'ram', 'almacenamiento', 'tipo_almacenamiento', 'sistema_operativo', 'direccion_mac', 'tamano_pantalla',
+                'color_toner', 'procesador', 'ram', 'almacenamiento', 'tipo_almacenamiento', 'sistema_operativo', 'direccion_mac', 'tamano_pantalla',
                 'ubicacion_almacen', 'proveedor', 'lote', 'other']
             nullableFields.forEach(f => {
                 if (sanitized[f] === '') sanitized[f] = null
             })
             sanitized.valor_compra = safeParseFloat(formData.valor_compra)
             sanitized.anio_compra = safeParseInt(formData.anio_compra)
+            sanitized.rendimiento = safeParseInt(formData.rendimiento)
+
+            if (esConsumible) {
+                if (!editMode) {
+                    sanitized.color = null
+                    sanitized.codigo_patrimonial = null
+                    sanitized.codigo_ti = null
+                    sanitized.anio_compra = null
+                    sanitized.orden_compra = null
+                    sanitized.valor_compra = null
+                    sanitized.lote = null
+                    sanitized.fecha_vencimiento = null
+                    sanitized.proveedor = null
+                }
+                if (esContenedorResiduo) {
+                    sanitized.color_toner = null
+                    sanitized.rendimiento = null
+                    sanitized.lote = null
+                    sanitized.fecha_vencimiento = null
+                }
+            }
 
             if (!sanitized.estado) {
                 sanitized.estado = determinarEstado(sanitized.tipo_equipo, sanitized.condicion)
@@ -2228,6 +2282,7 @@ const useBienes = () => {
             }
         }
 
+        const esConsumibleEdit = TIPOS_CONSUMIBLES.includes(bien.tipo_equipo)
         setFormData({
             tipo_equipo: bien.tipo_equipo || '',
             marca: bien.marca || '',
@@ -2239,11 +2294,11 @@ const useBienes = () => {
             codigo_ti: bien.codigo_ti || '',
             codigo_patrimonial: bien.codigo_patrimonial || '',
             serie: bien.serie || '',
-            anio_compra: bien.anio_compra ?? new Date().getFullYear(),
+            anio_compra: bien.anio_compra ?? (esConsumibleEdit ? '' : new Date().getFullYear()),
             orden_compra: bien.orden_compra ?? '',
             condicion: bien.condicion ?? 'Bueno',
             valor_compra: bien.valor_compra ?? '',
-            estado: bien.estado ?? 'Activo',
+            estado: bien.estado ?? (esConsumibleEdit ? 'Disponible' : 'Activo'),
             color_toner: bien.color_toner ?? '',
             rendimiento: bien.rendimiento ?? '',
             lote: bien.lote || '',

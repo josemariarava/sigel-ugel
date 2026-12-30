@@ -23,15 +23,32 @@ export const CAMPOS_POR_TIPO = {
     Diadema: { grupos: [], color: true, condicion: true },
     Router: { grupos: [], color: true, condicion: true },
     Switch: { grupos: [], color: true, condicion: true },
-    'Tóner': { grupos: ['toner'], color: false, condicion: false },
-    'Contenedor de Tóner (Residuo)': { grupos: ['toner'], color: false, condicion: false },
-    Cartucho: { grupos: ['toner'], color: false, condicion: false },
+    'Tóner': {
+        grupos: ['toner'],
+        color: false,
+        condicion: false,
+        ocultos: ['lote', 'fecha_vencimiento', 'proveedor']
+    },
+    'Contenedor de Tóner (Residuo)': {
+        grupos: ['toner'],
+        color: false,
+        condicion: false,
+        ocultos: ['color_toner', 'rendimiento', 'lote', 'fecha_vencimiento', 'proveedor']
+    },
+    Cartucho: {
+        grupos: ['toner'],
+        color: false,
+        condicion: false,
+        ocultos: ['lote', 'fecha_vencimiento', 'proveedor']
+    },
     Otro: { grupos: [], color: true, condicion: true }
 }
 
 const FALLBACK = { grupos: [], color: true, condicion: true }
 
 export const getConfigTipo = (tipo) => CAMPOS_POR_TIPO[tipo] || FALLBACK
+
+export const getCamposOcultos = (tipo) => getConfigTipo(tipo).ocultos || []
 
 export const getCamposAplicables = (tipo) => {
     const cfg = getConfigTipo(tipo)
@@ -43,5 +60,6 @@ export const getCamposAplicables = (tipo) => {
     if (cfg.color) campos.add('color')
     if (cfg.condicion) campos.add('condicion')
     cfg.grupos.forEach(g => (GRUPOS[g] || []).forEach(c => campos.add(c)))
+    getCamposOcultos(tipo).forEach(c => campos.delete(c))
     return campos
 }
