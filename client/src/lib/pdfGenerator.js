@@ -149,27 +149,28 @@ export async function createActaAsignacionPdf({
     const persona = acta.persona_snapshot || personaAsignada || asignacion.persona || {}
     const entregador = acta.persona_origen_snapshot || personaOrigenFetch || asignacion.persona_origen || {}
     const items = acta.items?.length ? acta.items : [asignacion]
+    const textoSede = 'En la sede de la Unidad de Gestión Educativa Local de Cajamarca, ubicada en el Jr. Pisagua N° 466.'
 
     const rows = items.map(item => {
         const bien = item.bien_snapshot || item.bien || {}
-        const snapshot = item.asignacion_snapshot || item
-        const ubicacion = [
-            snapshot.ambiente_nombre || item.ambiente?.nombre || 'Almacén General',
-            snapshot.piso_nombre || item.ambiente?.piso?.nombre,
-            snapshot.ubicacion_detalle || item.ubicacion_detalle,
-            snapshot.observaciones || item.observaciones
-        ].filter(Boolean).join('\n')
         return [
-            `${bien.tipo_equipo || '-'}\n${[bien.marca, bien.modelo].filter(Boolean).join(' ') || 'S/M'}`,
+            bien.tipo_equipo || '-',
+            [bien.marca, bien.modelo].filter(Boolean).join(' ') || 'S/M',
             `${bien.codigo_patrimonial || '-'}\nSerie: ${bien.serie || '-'}`,
-            bien.condicion || '-',
-            ubicacion || '-'
+            bien.condicion || '-'
         ]
     })
-    const duplicatedRows = rows.map(row => [...row, ...row])
     const halfWidth = pageW / 2
-    const horizontalMargin = 7.5
-    const columnWidths = [37, 36, 24, 44]
+    const horizontalMargin = 10
+    const centerGutter = 5
+    const columnWidths = [30, 31, 48, 27]
+    const tableColumnWidths = [...columnWidths, centerGutter, ...columnWidths]
+    const tableHeaders = [
+        'TIPO DE BIEN',
+        'MARCA / MODELO',
+        'CÓDIGO PATRIMONIAL /\nSERIE',
+        'CONDICIÓN'
+    ]
 
     doc.setFont(FONT, 'normal')
     doc.setFontSize(7.5)
@@ -179,9 +180,13 @@ export async function createActaAsignacionPdf({
         `Entrega: ${entregador.apellidos || ''}, ${entregador.nombres || ''}`.trim(),
         `DNI: ${entregador.dni || '-'} | Cargo: ${entregador.cargo || '-'}`
     ].map(line => doc.splitTextToSize(line, halfWidth - 10))
-    const tableStartY = 29 + headerLines.reduce((height, lines) => height + lines.length * 3.5 + 0.8, 0) + 2
+    const locationLines = doc.splitTextToSize(textoSede, halfWidth - 10)
+    const headerDetailsStartY = 34 + locationLines.length * 3.8 + 4
+    const tableStartY = headerDetailsStartY
+        + headerLines.reduce((height, lines) => height + lines.length * 4 + 1.2, 0)
+        + 4
 
-    const drawHeader = (x, label, pageNumber) => {
+    const drawHeader = (x, label, title, pageNumber) => {
         doc.setFillColor(0, 120, 212)
         doc.rect(x, 0, halfWidth, 2.5, 'F')
 
@@ -198,18 +203,24 @@ export async function createActaAsignacionPdf({
 
         doc.setFontSize(9)
         doc.setTextColor(32, 31, 30)
-        doc.text('ACTA DE ASIGNACIÓN DE BIENES', x + 5, 22)
+        doc.text(title, x + 5, 22)
 
         doc.setFont(FONT, 'normal')
-        doc.setFontSize(7.5)
+        doc.setFontSize(7.3)
         doc.setTextColor(80, 80, 80)
         doc.text(`Acta N°: ${numeroActa}`, x + 5, 27)
         doc.text(`Asignación: ${fechaAsignacionFormateada}`, x + halfWidth - 5, 27, { align: 'right' })
 
-        let y = 29
+        doc.setFontSize(7)
+        doc.setTextColor(75, 75, 75)
+        doc.text(locationLines, x + 5, 34)
+
+        let y = headerDetailsStartY
+        doc.setFont(FONT, 'normal')
+        doc.setFontSize(7.5)
         headerLines.forEach(lines => {
             doc.text(lines, x + 5, y)
-            y += lines.length * 3.5 + 0.8
+            y += lines.length * 4 + 1.2
         })
 
         doc.setFontSize(6.5)
@@ -218,18 +229,15 @@ export async function createActaAsignacionPdf({
     }
 
     autoTable(doc, {
-        head: [[
-            'BIEN / MARCA / MODELO', 'CÓDIGO PATRIMONIAL / SERIE', 'CONDICIÓN', 'UBICACIÓN / OBSERVACIONES',
-            'BIEN / MARCA / MODELO', 'CÓDIGO PATRIMONIAL / SERIE', 'CONDICIÓN', 'UBICACIÓN / OBSERVACIONES'
-        ]],
-        body: duplicatedRows,
+        head: [[...tableHeaders, '', ...tableHeaders]],
+        body: rows.map(row => [...row, '', ...row]),
         startY: tableStartY,
-        margin: { top: tableStartY, bottom: 39, left: horizontalMargin, right: horizontalMargin },
+        margin: { top: tableStartY, bottom: 45, left: horizontalMargin, right: horizontalMargin },
         theme: 'grid',
         styles: {
             font: FONT,
-            fontSize: 6.5,
-            cellPadding: 1.8,
+            fontSize: 7.2,
+            cellPadding: { top: 2.8, bottom: 2.8, left: 2, right: 2 },
             overflow: 'linebreak',
             valign: 'middle',
             lineColor: [180, 190, 200],
@@ -239,19 +247,30 @@ export async function createActaAsignacionPdf({
             fillColor: [0, 120, 212],
             textColor: [255, 255, 255],
             fontStyle: 'bold',
-            fontSize: 6,
-            halign: 'center'
+            fontSize: 6.4,
+            halign: 'center',
+            valign: 'middle',
+            cellPadding: { top: 2.5, bottom: 2.5, left: 1.5, right: 1.5 }
         },
         columnStyles: Object.fromEntries(
-            Array.from({ length: 8 }, (_, index) => [
+            tableColumnWidths.map((width, index) => [
                 index,
-                { cellWidth: columnWidths[index % 4] }
+                index === 4
+                    ? {
+                        cellWidth: width,
+                        fillColor: [255, 255, 255],
+                        textColor: [255, 255, 255],
+                        lineColor: [255, 255, 255],
+                        lineWidth: 0,
+                        cellPadding: 0
+                    }
+                    : { cellWidth: width }
             ])
         ),
         willDrawPage: () => {
             const pageNumber = doc.internal.getCurrentPageInfo().pageNumber
-            drawHeader(0, 'ORIGINAL - Área de Informática', pageNumber)
-            drawHeader(halfWidth, 'CARGO - Servidor Público', pageNumber)
+            drawHeader(0, 'ORIGINAL - Área de Informática', 'ACTA DE ASIGNACIÓN', pageNumber)
+            drawHeader(halfWidth, 'CARGO - Servidor Público', 'CARGO DE ASIGNACIÓN', pageNumber)
         },
         didDrawPage: () => {
             doc.setDrawColor(180, 180, 180)
@@ -261,35 +280,35 @@ export async function createActaAsignacionPdf({
         }
     })
 
-    const signatureY = doc.lastAutoTable.finalY + 7
+    const signatureY = doc.lastAutoTable.finalY + 10
     const drawSignature = (x, label, signer) => {
         const lineWidth = 59
         doc.setDrawColor(50, 49, 48)
         doc.line(x, signatureY, x + lineWidth, signatureY)
         doc.setFont(FONT, 'bold')
-        doc.setFontSize(6.5)
+        doc.setFontSize(7)
         doc.setTextColor(50, 49, 48)
-        doc.text(label, x, signatureY + 3.5)
+        doc.text(label, x, signatureY + 4)
 
         doc.setFont(FONT, 'normal')
-        doc.setFontSize(6.2)
+        doc.setFontSize(6.8)
         doc.setTextColor(80, 80, 80)
         const nombre = `${signer.apellidos || ''}, ${signer.nombres || ''}`.replace(/^, |, $/g, '')
         const nombreLines = doc.splitTextToSize(nombre || '-', lineWidth)
-        doc.text(nombreLines, x, signatureY + 7)
+        doc.text(nombreLines, x, signatureY + 8)
         const metaLines = doc.splitTextToSize(
             `DNI: ${signer.dni || '-'} | Cargo: ${signer.cargo || '-'}`,
             lineWidth
         )
-        doc.text(metaLines, x, signatureY + 7 + nombreLines.length * 2.8)
+        doc.text(metaLines, x, signatureY + 8 + nombreLines.length * 3.2)
     }
     const drawSignatures = (x) => {
         drawSignature(x + 5, 'ENTREGÓ CONFORME', entregador)
         drawSignature(x + halfWidth - 64, 'RECIBÍ CONFORME', persona)
         doc.setFont(FONT, 'normal')
-        doc.setFontSize(6.2)
+        doc.setFontSize(6.8)
         doc.setTextColor(130, 130, 130)
-        doc.text(`Emisión: ${fechaEmision}`, x + 5, signatureY + 26)
+        doc.text(`Emisión: ${fechaEmision}`, x + 5, signatureY + 29)
     }
 
     drawSignatures(0)
