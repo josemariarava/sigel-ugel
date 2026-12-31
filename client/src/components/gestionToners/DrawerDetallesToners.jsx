@@ -7,6 +7,7 @@ export default function DrawerDetallesToners({
     data,
     personas,
     generarActaManual,
+    abrirActa,
 }) {
     if (!data) return null
 
@@ -189,20 +190,15 @@ export default function DrawerDetallesToners({
                                 </Button>
                             )}
                             {tieneActa && (
-                                <a
-                                    href={`${data.acta_url}?t=${Date.now()}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                <Button
+                                    size="small"
+                                    appearance="outline"
+                                    icon={<OpenRegular />}
+                                    className="text-blue-600"
+                                    onClick={() => abrirActa(data.acta_url)}
                                 >
-                                    <Button
-                                        size="small"
-                                        appearance="outline"
-                                        icon={<OpenRegular />}
-                                        className="text-blue-600"
-                                    >
-                                        Abrir Acta
-                                    </Button>
-                                </a>
+                                    Abrir Acta
+                                </Button>
                             )}
                         </div>
                     </div>

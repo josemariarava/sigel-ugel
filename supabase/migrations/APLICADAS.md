@@ -8,3 +8,5 @@ Registro manual de migraciones ejecutadas. Anotar cada una al aplicarla en produ
 | 2026-12-17 | `20261217093000_agregar_estado_completado_bitacora.sql` | Local + Producción | OK | Aplicada en producción el 2026-12-17 |
 | 2026-12-17 | `20261217145810_normalizar_bienes_malo_activo.sql` | Local + Producción | OK | 10 equipos `Malo`/`Activo` → `Inactivo`; restricción `bienes_malo_no_activo` creada. Aplicada en producción el 2026-12-17 |
 | 2026-12-30 | `20261230120000_agregar_campos_estabilizador.sql` | Local + Producción | OK | Campos `capacidad`, `numero_salidas` y `voltaje_proteccion` en `bienes` y `compras_equipos_detalles`, más constraints `*_numero_salidas_no_negativo`. Aplicada en producción el 2026-12-30 |
+| 2026-12-31 | `20261231085319_restringir_acceso_anonimo_y_privar_actas.sql` | Local | OK | Aplicada localmente como `supabase_admin`; pendiente de respaldo y ejecución en Producción |
+| 2026-12-31 | `20261231090800_crear_actas_asignacion_multiple.sql` | Local | OK | Acta compartida, snapshots por bien, fecha de emisión persistida, trazabilidad de traslados y número de devolución; pendiente de ejecución en Producción |

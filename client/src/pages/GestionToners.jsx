@@ -255,7 +255,7 @@ const GestionToners = () => {
                                                     </Tooltip>
                                                     {asig.acta_url && (
                                                         <Tooltip content='Ver Acta'>
-                                                            <a href={`${asig.acta_url}?t=${Date.now()}`} target='_blank' rel='noopener noreferrer'>Ver Acta</a>
+                                                            <button type='button' className='text-blue-600 hover:underline' onClick={() => h.abrirActa(asig.acta_url)}>Ver Acta</button>
                                                         </Tooltip>
                                                     )}
                                                     <Tooltip content='Editar'>
@@ -354,6 +354,7 @@ const GestionToners = () => {
                 data={h.detallesTarget}
                 personas={h.personas}
                 generarActaManual={h.generarActaManual}
+                abrirActa={h.abrirActa}
             />
 
             <ModalTerminar

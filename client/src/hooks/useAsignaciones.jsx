@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { handleApiError } from '../lib/errorHandler'
 import { buildMostrarToast } from '../lib/toastUtils'
+import { openActaDocument } from '../lib/actasStorage'
 import { createActaCargoPdf, createActaAsignacionPdf, createActaDevolucionPdf } from '../lib/pdfGenerator'
 import { getEstadoColorAsignacion, TIPOS_CONSUMIBLES } from '../lib/utils'
-import { Toast, ToastTitle, ToastBody } from '@fluentui/react-components'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
@@ -76,6 +76,7 @@ export function useAsignaciones(dispatchToast) {
 
     const [formData, setFormData] = useState({
         bien_id: '',
+        bien_ids: [],
         persona_id: '',
         ambiente_id: '',
         fecha_asignacion: new Date().toISOString().split('T')[0],
@@ -432,84 +433,121 @@ export function useAsignaciones(dispatchToast) {
     const generarActaAsignacion = async (asignacion) => {
         try {
             setExportando(true)
+            let asignacionActual = asignacion
+            let actaId = asignacion.acta_id
 
-            // Defensa: re-fecha de la BD para evitar stale state tras edición
-            try {
-                const { data: _fresh } = await supabase.from('asignaciones').select('fecha_asignacion').eq('id', asignacion.id).single()
-                if (_fresh?.fecha_asignacion) asignacion.fecha_asignacion = _fresh.fecha_asignacion
-            } catch { /* si falla el re-fetch, usa la fecha del objeto pasado */ }
-
-            console.log('[generarActaAsignacion] asignacion.persona:', asignacion.persona)
-            console.log('[generarActaAsignacion] asignacion.persona_id:', asignacion.persona_id)
-            console.log('[generarActaAsignacion] asignacion.persona_origen:', asignacion.persona_origen)
-
-            let personaData = asignacion.persona
-            if ((!personaData || !personaData.nombres) && asignacion.persona_id) {
-                console.log('[generarActaAsignacion] Fetching persona from DB...')
-                const { data: personaFetch, error: personaErr } = await supabase
-                    .from('personas')
-                    .select('*')
-                    .eq('id', asignacion.persona_id)
+            if (asignacion.id) {
+                const { data: fresh, error: freshError } = await supabase
+                    .from('asignaciones')
+                    .select('fecha_asignacion,acta_id,numero_acta,persona_id,persona_origen_id')
+                    .eq('id', asignacion.id)
                     .single()
-                console.log('[generarActaAsignacion] personaFetch:', personaFetch, 'error:', personaErr)
-                if (personaFetch) personaData = personaFetch
+                if (freshError) throw freshError
+                asignacionActual = { ...asignacion, ...fresh }
+                actaId = fresh.acta_id || actaId
             }
 
-            let personaOrigenData = asignacion.persona_origen
-            if ((!personaOrigenData || !personaOrigenData.nombres) && asignacion.persona_origen_id) {
-                console.log('[generarActaAsignacion] Fetching persona_origen from DB...')
-                const { data: origenFetch, error: origenErr } = await supabase
-                    .from('personas')
-                    .select('*')
-                    .eq('id', asignacion.persona_origen_id)
+            let acta = null
+            if (actaId) {
+                const { data, error } = await supabase
+                    .from('actas_asignacion')
+                    .select('*, items:actas_asignacion_detalle(*)')
+                    .eq('id', actaId)
                     .single()
-                console.log('[generarActaAsignacion] origenFetch:', origenFetch, 'error:', origenErr)
-                if (origenFetch) personaOrigenData = origenFetch
+                if (error) throw error
+                acta = data
             }
 
-            console.log('[generarActaAsignacion] FINAL personaData:', personaData)
-            console.log('[generarActaAsignacion] FINAL personaOrigenData:', personaOrigenData)
+            let personaData = acta?.persona_snapshot || asignacionActual.persona
+            if ((!personaData || !personaData.nombres) && asignacionActual.persona_id) {
+                const { data, error } = await supabase
+                    .from('personas')
+                    .select('*')
+                    .eq('id', asignacionActual.persona_id)
+                    .single()
+                if (error) throw error
+                personaData = data
+            }
 
+            let personaOrigenData = acta?.persona_origen_snapshot || asignacionActual.persona_origen
+            if ((!personaOrigenData || !personaOrigenData.nombres) && asignacionActual.persona_origen_id) {
+                const { data, error } = await supabase
+                    .from('personas')
+                    .select('*')
+                    .eq('id', asignacionActual.persona_origen_id)
+                    .single()
+                if (error) throw error
+                personaOrigenData = data
+            }
+
+            const hoy = new Date()
+            const fechaEmision = acta?.fecha_emision || [
+                hoy.getFullYear(),
+                String(hoy.getMonth() + 1).padStart(2, '0'),
+                String(hoy.getDate()).padStart(2, '0')
+            ].join('-')
             const doc = await createActaAsignacionPdf({
-                asignacion,
+                asignacion: asignacionActual,
+                acta: acta ? { ...acta, fecha_emision: fechaEmision } : null,
                 personaAsignada: personaData,
                 personaOrigenFetch: personaOrigenData
             })
 
-            doc.save(`Acta_Equipo_${asignacion.numero_acta || 'NUEVA'}.pdf`)
+            const numeroActa = acta?.numero_acta || asignacionActual.numero_acta || 'NUEVA'
+            if (actaId && !acta?.fecha_emision) {
+                const { error } = await supabase
+                    .from('actas_asignacion')
+                    .update({ fecha_emision: fechaEmision })
+                    .eq('id', actaId)
+                if (error) throw error
+                acta = { ...acta, fecha_emision: fechaEmision }
+            }
+            doc.save(`Acta_Equipo_${numeroActa}.pdf`)
 
+            let storageError = null
             try {
                 const blob = doc.output('blob')
-                const fileName = `actas/equipos/Acta_Equipo_${asignacion.numero_acta || 'NUEVA'}.pdf`
+                const fileName = `actas/equipos/Acta_Equipo_${numeroActa}.pdf`
 
                 const { error: uploadError } = await supabase.storage
                     .from('actas')
                     .upload(fileName, blob, { contentType: 'application/pdf', upsert: true })
 
-                if (uploadError) {
-                    console.warn('Error subiendo acta:', uploadError)
-                    mostrarToast(`⚠️ Error al subir acta: ${uploadError.message}`, 'warning')
+                if (uploadError) throw uploadError
+                if (actaId) {
+                    const { error: actaUpdateError } = await supabase
+                        .from('actas_asignacion')
+                        .update({ acta_url: fileName })
+                        .eq('id', actaId)
+                    if (actaUpdateError) throw actaUpdateError
+                    const { error: assignmentsUpdateError } = await supabase
+                        .from('asignaciones')
+                        .update({ acta_url: fileName })
+                        .eq('acta_id', actaId)
+                    if (assignmentsUpdateError) throw assignmentsUpdateError
+                    setAsignaciones(prev => prev.map(row =>
+                        row.acta_id === actaId ? { ...row, acta_url: fileName } : row
+                    ))
                 } else {
-                    const { data: urlData } = supabase.storage
-                        .from('actas')
-                        .getPublicUrl(fileName)
-
-                    if (urlData?.publicUrl) {
-                        await supabase
-                            .from('asignaciones')
-                            .update({ acta_url: urlData.publicUrl })
-                            .eq('id', asignacion.id)
-
-                        setAsignaciones(prev => prev.map(a =>
-                            a.id === asignacion.id ? { ...a, acta_url: urlData.publicUrl } : a
-                        ))
-                    }
+                    const { error: updateError } = await supabase
+                        .from('asignaciones')
+                        .update({ acta_url: fileName })
+                        .eq('id', asignacionActual.id)
+                    if (updateError) throw updateError
+                    setAsignaciones(prev => prev.map(row =>
+                        row.id === asignacionActual.id ? { ...row, acta_url: fileName } : row
+                    ))
                 }
-            } catch (storageError) {
+            } catch (error) {
+                storageError = error
                 console.warn('No se pudo subir el acta al storage:', storageError)
             }
 
-            mostrarToast('Acta generada correctamente 📄', 'success')
+            if (storageError) {
+                mostrarToast(`Acta descargada, pero no se pudo guardar en Supabase: ${storageError.message}`, 'warning')
+            } else {
+                mostrarToast('Acta generada correctamente 📄', 'success')
+            }
         } catch (error) {
             mostrarToast(handleApiError(error, 'generar acta'), 'error')
         } finally {
@@ -521,12 +559,30 @@ export function useAsignaciones(dispatchToast) {
         try {
             setExportando(true)
 
-            // Defensa: re-fecha de la BD para evitar stale state tras edición
-            try {
-                const { data: _fresh } = await supabase.from('asignaciones').select('fecha_actualizacion,fecha_asignacion').eq('id', asignacion.id).single()
-                if (_fresh?.fecha_actualizacion) asignacion.fecha_actualizacion = _fresh.fecha_actualizacion
-                if (_fresh?.fecha_asignacion) asignacion.fecha_asignacion = _fresh.fecha_asignacion
-            } catch { /* si falla el re-fetch, usa la fecha del objeto pasado */ }
+            const { data: fresh, error: freshError } = await supabase
+                .from('asignaciones')
+                .select('fecha_actualizacion,fecha_asignacion,numero_acta_devolucion,acta_url_devolucion')
+                .eq('id', asignacion.id)
+                .single()
+            if (freshError) throw freshError
+
+            const fechaFinal = fechaDevolucion || fresh.fecha_actualizacion || fresh.fecha_asignacion || asignacion.fecha_asignacion
+            let numeroActaDevolucion = fresh.numero_acta_devolucion
+                || asignacion.numero_acta_devolucion
+                || ((fresh.acta_url_devolucion || asignacion.acta_url_devolucion) ? asignacion.numero_acta : null)
+
+            if (!numeroActaDevolucion) {
+                const anio = Number(fechaFinal?.slice(0, 4)) || new Date().getFullYear()
+                const { data: nextNum, error: actaError } = await supabase.rpc('siguiente_acta', { p_anio: anio })
+                if (actaError) throw actaError
+                numeroActaDevolucion = `${String(nextNum).padStart(4, '0')}-${anio}`
+            }
+
+            const { error: saveNumberError } = await supabase
+                .from('asignaciones')
+                .update({ numero_acta_devolucion: numeroActaDevolucion })
+                .eq('id', asignacion.id)
+            if (saveNumberError) throw saveNumberError
 
             let personaDevuelve = asignacion.persona
 
@@ -546,50 +602,60 @@ export function useAsignaciones(dispatchToast) {
             }
 
             const doc = await createActaDevolucionPdf({
-                asignacion,
+                asignacion: { ...asignacion, numero_acta_devolucion: numeroActaDevolucion },
                 personaDevuelve,
                 motivoDevolucion: motivoDevolucion || asignacion.motivo || '',
-                fechaDevolucion: fechaDevolucion || asignacion.fecha_actualizacion || asignacion.fecha_asignacion || new Date().toISOString().split('T')[0]
+                fechaDevolucion: fechaFinal
             })
 
-            doc.save(`Acta_Devolucion_${asignacion.numero_acta || 'NUEVA'}.pdf`)
+            doc.save(`Acta_Devolucion_${numeroActaDevolucion}.pdf`)
 
+            let storageError = null
             try {
                 const blob = doc.output('blob')
-                const fileName = `actas/devoluciones/Acta_Devolucion_${asignacion.numero_acta || 'NUEVA'}.pdf`
+                const fileName = `actas/devoluciones/Acta_Devolucion_${numeroActaDevolucion}.pdf`
 
                 const { error: uploadError } = await supabase.storage
                     .from('actas')
                     .upload(fileName, blob, { contentType: 'application/pdf', upsert: true })
 
-                if (uploadError) {
-                    console.warn('Error subiendo acta de devolución:', uploadError)
-                    mostrarToast(`⚠️ Error al subir acta: ${uploadError.message}`, 'warning')
-                } else {
-                    const { data: urlData } = supabase.storage
-                        .from('actas')
-                        .getPublicUrl(fileName)
+                if (uploadError) throw uploadError
+                const { error: updateError } = await supabase
+                    .from('asignaciones')
+                    .update({
+                        acta_url_devolucion: fileName,
+                        numero_acta_devolucion: numeroActaDevolucion
+                    })
+                    .eq('id', asignacion.id)
+                if (updateError) throw updateError
 
-                    if (urlData?.publicUrl) {
-                        await supabase
-                            .from('asignaciones')
-                            .update({ acta_url_devolucion: urlData.publicUrl })
-                            .eq('id', asignacion.id)
-
-                        setAsignaciones(prev => prev.map(a =>
-                            a.id === asignacion.id ? { ...a, acta_url_devolucion: urlData.publicUrl } : a
-                        ))
-                    }
-                }
-            } catch (storageError) {
+                setAsignaciones(prev => prev.map(a =>
+                    a.id === asignacion.id
+                        ? { ...a, acta_url_devolucion: fileName, numero_acta_devolucion: numeroActaDevolucion }
+                        : a
+                ))
+            } catch (error) {
+                storageError = error
                 console.warn('No se pudo subir el acta de devolución al storage:', storageError)
             }
 
-            mostrarToast('Acta de devolución generada correctamente 📄', 'success')
+            if (storageError) {
+                mostrarToast(`Acta descargada, pero no se pudo guardar en Supabase: ${storageError.message}`, 'warning')
+            } else {
+                mostrarToast('Acta de devolución generada correctamente 📄', 'success')
+            }
         } catch (error) {
             mostrarToast(handleApiError(error, 'generar acta de devolución'), 'error')
         } finally {
             setExportando(false)
+        }
+    }
+
+    const abrirActa = async (reference) => {
+        try {
+            await openActaDocument(reference)
+        } catch (error) {
+            mostrarToast(handleApiError(error, 'abrir acta'), 'error')
         }
     }
 
@@ -850,7 +916,7 @@ export function useAsignaciones(dispatchToast) {
             }
 
             if (tipo === 'traslado') {
-                const anio = new Date().getFullYear()
+                const anio = Number(trasladoData.fecha?.slice(0, 4)) || new Date().getFullYear()
                 const { data: nextNum, error: actaError } = await supabase.rpc('siguiente_acta', { p_anio: anio })
                 if (actaError) throw actaError
                 const numeroActa = `${String(nextNum).padStart(4, '0')}-${anio}`
@@ -877,7 +943,9 @@ export function useAsignaciones(dispatchToast) {
                         motivo: motivoFinal,
                         observaciones: trasladoData.observaciones || `Transferido desde ${asignacionActual.persona?.nombres || ''} ${asignacionActual.persona?.apellidos || ''}`,
                         documento_referencia: trasladoData.documento_referencia || null,
-                        numero_acta: numeroActa
+                        numero_acta: numeroActa,
+                        acta_origen_id: asignacionActual.acta_id || asignacionActual.acta_origen_id || null,
+                        numero_acta_origen: asignacionActual.numero_acta || asignacionActual.numero_acta_origen || null
                     })
                     .select()
                     .single()
@@ -951,13 +1019,19 @@ export function useAsignaciones(dispatchToast) {
         if (submittingRef.current) return
 
         const esDevueltoOBaja = editMode && (formData.estado_asignacion === 'Devuelto' || formData.estado_asignacion === 'Baja')
+        const bienIds = editMode ? [formData.bien_id].filter(Boolean) : formData.bien_ids
 
-        if (!formData.bien_id) {
-            mostrarToast('Seleccione un bien', 'error')
+        if (bienIds.length === 0) {
+            mostrarToast('Seleccione al menos un bien', 'error')
             return
         }
 
         if (!esDevueltoOBaja && !formData.persona_id) {
+            mostrarToast('Seleccione el responsable', 'error')
+            return
+        }
+
+        if (!editMode && !formData.persona_origen_id) {
             mostrarToast('Complete los campos obligatorios', 'error')
             return
         }
@@ -965,40 +1039,6 @@ export function useAsignaciones(dispatchToast) {
         submittingRef.current = true
         setSubmitting(true)
         try {
-            if (!editMode) {
-                const { data: existingActiva } = await supabase
-                    .from('asignaciones')
-                    .select('id')
-                    .eq('bien_id', formData.bien_id)
-                    .eq('estado_asignacion', ESTADOS.ASIGNACION.ACTIVO)
-                    .limit(1)
-
-                if (existingActiva && existingActiva.length > 0) {
-                    mostrarToast('⚠️ Este bien ya está asignado actualmente. Use la opción "Traslado" para transferirlo a otro responsable.', 'error')
-                    submittingRef.current = false
-                    setSubmitting(false)
-                    return
-                }
-
-                const { data: bien } = await supabase
-                    .from('bienes')
-                    .select('condicion')
-                    .eq('id', formData.bien_id)
-                    .single()
-
-                if (bien?.condicion === 'Chatarra') {
-                    mostrarToast('⚠️ No se puede asignar un bien marcado como Chatarra. Cambie su condición en Bienes primero.', 'error')
-                    submittingRef.current = false
-                    setSubmitting(false)
-                    return
-                }
-                if (bien?.condicion === 'Malo') {
-                    mostrarToast('⚠️ Este bien está en condición "Malo". Verifique antes de asignar.', 'warning')
-                }
-            }
-
-            const anio = new Date().getFullYear()
-
             if (editMode) {
                 const esCierreEdit = formData.estado_asignacion === 'Devuelto' || formData.estado_asignacion === 'Trasladado' || formData.estado_asignacion === 'Baja'
 
@@ -1032,52 +1072,22 @@ export function useAsignaciones(dispatchToast) {
                 if (error) throw error
                 mostrarToast('Asignación actualizada ✨')
             } else {
-                let numeroActa
-
-                for (let attempt = 0; attempt < 3; attempt++) {
-                    const { data: nextNum, error: actaError } = await supabase.rpc('siguiente_acta', { p_anio: anio })
-
-                    if (actaError) throw actaError
-                    numeroActa = `${String(nextNum).padStart(4, '0')}-${anio}`
-
-                    const payload = {
-                        bien_id: formData.bien_id,
-                        persona_id: formData.persona_id,
-                        ambiente_id: formData.ambiente_id || null,
-                        fecha_asignacion: formData.fecha_asignacion,
-                        observaciones: formData.observaciones,
-                        ubicacion_detalle: formData.ubicacion_detalle || null,
-                        documento_referencia: formData.documento_referencia || null,
-                        persona_origen_id: formData.persona_origen_id || null,
-                        motivo: formData.motivo || null,
-                        estado_asignacion: formData.estado_asignacion,
-                        numero_acta: numeroActa
-                    }
-
-                    const { error } = await supabase
-                        .from('asignaciones')
-                        .insert([payload])
-
-                    if (error) {
-                        if (error.code === '23505' && attempt < 2) continue
-                        throw error
-                    }
-                    break
-                }
-
-                const movOk = await registrarMovimiento({
-                    bien_id: formData.bien_id,
-                    tipo_movimiento_id: tipoMovimientoId('Asignación Inicial'),
-                    persona_origen_id: formData.persona_origen_id || null,
-                    persona_destino_id: formData.persona_id,
-                    ambiente_destino_id: formData.ambiente_id || null,
-                    fecha_movimiento: formData.fecha_asignacion,
-                    documento_referencia: formData.documento_referencia || null,
-                    motivo: formData.motivo || null,
-                    observaciones: formData.observaciones || 'Asignación inicial del bien'
+                const { data: acta, error } = await supabase.rpc('crear_asignacion_lote', {
+                    p_bien_ids: bienIds,
+                    p_persona_id: formData.persona_id,
+                    p_persona_origen_id: formData.persona_origen_id,
+                    p_ambiente_id: formData.ambiente_id || null,
+                    p_fecha_asignacion: formData.fecha_asignacion,
+                    p_ubicacion_detalle: formData.ubicacion_detalle || null,
+                    p_documento_referencia: formData.documento_referencia || null,
+                    p_motivo: formData.motivo || null,
+                    p_observaciones: formData.observaciones || null
                 })
-
-                mostrarToast(movOk ? 'Asignación registrada ✅' : 'Asignación registrada ⚠️ No se pudo guardar el historial', movOk ? 'success' : 'warning')
+                if (error) throw error
+                mostrarToast(
+                    `Asignación registrada: acta ${acta.numero_acta} para ${acta.cantidad_bienes} bien(es).`,
+                    'success'
+                )
             }
 
             setOpenModal(false)
@@ -1102,6 +1112,7 @@ export function useAsignaciones(dispatchToast) {
         setSelectedAsignacion(asignacion)
         setFormData({
             bien_id: asignacion.bien_id,
+            bien_ids: [asignacion.bien_id].filter(Boolean),
             persona_id: asignacion.persona_id,
             ambiente_id: asignacion.ambiente_id || '',
             fecha_asignacion: (asignacion.estado_asignacion === ESTADOS.ASIGNACION.DEVUELTO || asignacion.estado_asignacion === ESTADOS.ASIGNACION.BAJA || asignacion.estado_asignacion === ESTADOS.ASIGNACION.TRASLADADO)
@@ -1183,6 +1194,7 @@ export function useAsignaciones(dispatchToast) {
         setShowBienDropdown(false)
         setFormData({
             bien_id: '',
+            bien_ids: [],
             persona_id: '',
             ambiente_id: '',
             fecha_asignacion: new Date().toISOString().split('T')[0],
@@ -1351,7 +1363,7 @@ export function useAsignaciones(dispatchToast) {
         verBienesPorPersona, verBienesPorUbicacion,
         handlePersonaChange, handleAmbienteChange,
         handleNuevoResponsableChange, handleNuevoAmbienteChange,
-        generarActaCargo, generarActaAsignacion, generarActaDevolucion, regenerarActaDevolucion,
+        generarActaCargo, generarActaAsignacion, generarActaDevolucion, regenerarActaDevolucion, abrirActa,
         exportarAExcel, exportarAPdf, generarReportePorPeriodo,
         cargarHistorialMovimientos, handleTraslado, resetTrasladoForm,
         handleInputChange, handleSubmit, handleEdit, handleDelete, confirmDelete,

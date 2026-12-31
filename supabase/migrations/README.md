@@ -56,6 +56,10 @@ Copia ese archivo aquí, renómbralo con la fecha/hora y escribe el SQL real.
 
    - Si falla, ejecutar `ROLLBACK;`.
    - Verificar que la columna/función/trigger existe.
+   - La migración `20261231085319_restringir_acceso_anonimo_y_privar_actas.sql` modifica privilegios
+     predeterminados de `postgres` y `supabase_admin`; ejecútala con un rol que tenga autoridad
+     para modificar los privilegios de ambos roles. Si SQL Editor devuelve un error de permisos,
+     la transacción completa debe quedar revertida; no continúes con el despliegue del cliente.
 
 6. **Desplegar el código**
    - Mergear la rama a `main` (idealmente mediante Pull Request).

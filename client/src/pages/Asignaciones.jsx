@@ -226,9 +226,7 @@ const Asignaciones = () => {
                                                         <Tooltip content="Acta Asignación"><Button size="small" appearance="subtle" icon={<DocumentSignatureRegular />} className="text-green-600" onClick={() => h.generarActaAsignacion(asig)} /></Tooltip>
                                                         {asig.acta_url && (
                                                             <Tooltip content="Ver Acta Asignación">
-                                                                <a href={`${asig.acta_url}?t=${Date.now()}`} target="_blank" rel="noopener noreferrer">
-                                                                    <Button size="small" appearance="subtle" icon={<EyeRegular />} className="text-blue-600" />
-                                                                </a>
+                                                                <Button size="small" appearance="subtle" icon={<EyeRegular />} className="text-blue-600" onClick={() => h.abrirActa(asig.acta_url)} />
                                                             </Tooltip>
                                                         )}
                                                         {(asig.estado_asignacion === 'Devuelto' || asig.acta_url_devolucion) && (
@@ -236,9 +234,7 @@ const Asignaciones = () => {
                                                         )}
                                                         {asig.acta_url_devolucion && (
                                                             <Tooltip content="Ver Acta Devolución">
-                                                                <a href={`${asig.acta_url_devolucion}?t=${Date.now()}`} target="_blank" rel="noopener noreferrer">
-                                                                    <Button size="small" appearance="subtle" icon={<EyeRegular />} className="text-blue-600" />
-                                                                </a>
+                                                                <Button size="small" appearance="subtle" icon={<EyeRegular />} className="text-blue-600" onClick={() => h.abrirActa(asig.acta_url_devolucion)} />
                                                             </Tooltip>
                                                         )}
                                                         {asig.estado_asignacion === 'Devuelto' && (

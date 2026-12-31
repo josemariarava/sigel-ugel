@@ -48,12 +48,12 @@ export default function DrawerAsignacion({
     formData, setFormData,
     searchTermBien, setSearchTermBien,
     showBienDropdown, setShowBienDropdown,
-    bienesFiltrados, bienes, personas, pisos, todosLosAmbientes, ambientesFiltrados,
+    bienes, personas, pisos, todosLosAmbientes,
     selectedPiso, setSelectedPiso,
     infoResponsable, infoAmbiente,
     areas,
     handlePersonaChange, handleAmbienteChange, handleInputChange,
-    handleSubmit, resetForm,
+    handleSubmit,
     onRegenerarActaDevolucion,
     submitting,
     requestCloseDrawer
@@ -62,6 +62,10 @@ export default function DrawerAsignacion({
 
     const esDevueltoOBaja = editMode && (formData.estado_asignacion === 'Devuelto' || formData.estado_asignacion === 'Baja')
     const esCierreEdit = esDevueltoOBaja || (editMode && formData.estado_asignacion === 'Trasladado')
+    const selectedBienIds = useMemo(
+        () => editMode ? [formData.bien_id].filter(Boolean) : (formData.bien_ids || []),
+        [editMode, formData.bien_id, formData.bien_ids]
+    )
 
     const [localPersonas, setLocalPersonas] = useState([])
     const [localPisos, setLocalPisos] = useState([])
@@ -97,16 +101,18 @@ export default function DrawerAsignacion({
             b.condicion !== 'Chatarra' &&
             b.estado !== 'Asignado'
         )
-        if (!searchTermBien) return base
+        const selectedIds = new Set(selectedBienIds)
+        const available = editMode ? base : base.filter(b => !selectedIds.has(b.id))
+        if (!searchTermBien) return available
         const q = searchTermBien.toLowerCase()
-        return base.filter(b =>
+        return available.filter(b =>
             b.tipo_equipo?.toLowerCase().includes(q) ||
             b.marca?.toLowerCase().includes(q) ||
             b.modelo?.toLowerCase().includes(q) ||
             b.codigo_patrimonial?.toLowerCase().includes(q) ||
             b.serie?.toLowerCase().includes(q)
         )
-    }, [mergedBienes, searchTermBien, editMode])
+    }, [mergedBienes, searchTermBien, editMode, selectedBienIds])
 
     const mergedPersonas = useMemo(() => {
         if (localPersonas.length === 0) return personas
@@ -156,7 +162,7 @@ export default function DrawerAsignacion({
                         <span className="text-lg font-bold text-slate-800">
                             {editMode ? (esDevueltoOBaja ? '✏️ Editar Asignación Devuelta' : '✏️ Editar Asignación') : '📝 Nueva Asignación'}
                         </span>
-                        <p className="text-xs text-gray-500 mt-0.5">Complete los datos del bien y el servidor responsable</p>
+                        <p className="text-xs text-gray-500 mt-0.5">Complete los datos de los bienes y del servidor responsable</p>
                     </div>
                 </DrawerHeaderTitle>
             </DrawerHeader>
@@ -178,12 +184,12 @@ export default function DrawerAsignacion({
                     </div>
                 )}
 
-                <Field label="Bien Patrimonial *" required>
+                <Field label={editMode ? "Bien Patrimonial *" : "Bienes Patrimoniales *"} required>
                     <div className="relative">
                         <Input
                             size="small"
                             contentBefore={<SearchRegular className="text-gray-400" />}
-                            placeholder={esDevueltoOBaja ? "Bien asignado (no editable)" : "🔍 Buscar por tipo, marca, modelo, código patrimonial o serie..."}
+                            placeholder={esDevueltoOBaja ? "Bien asignado (no editable)" : "Buscar y agregar por tipo, marca, modelo, código o serie..."}
                             value={searchTermBien}
                             disabled={esDevueltoOBaja}
                             onChange={(e) => {
@@ -205,8 +211,15 @@ export default function DrawerAsignacion({
                                         key={b.id}
                                         className="px-3 py-2.5 hover:bg-blue-50/50 cursor-pointer border-b last:border-0 transition-colors"
                                         onClick={() => {
-                                            setFormData({ ...formData, bien_id: b.id })
-                                            setSearchTermBien(`${b.tipo_equipo} - ${b.codigo_patrimonial || 'S/C'} (${b.marca || 'S/M'})`)
+                                            if (editMode) {
+                                                setFormData({ ...formData, bien_id: b.id, bien_ids: [b.id] })
+                                            } else {
+                                                setFormData(prev => {
+                                                    const nextIds = [...new Set([...(prev.bien_ids || []), b.id])]
+                                                    return { ...prev, bien_id: nextIds[0] || '', bien_ids: nextIds }
+                                                })
+                                            }
+                                            setSearchTermBien('')
                                             setShowBienDropdown(false)
                                         }}
                                     >
@@ -242,37 +255,47 @@ export default function DrawerAsignacion({
                             </div>
                         )}
 
-                        {formData.bien_id && !showBienDropdown && (
-                            <div className="mt-3 p-3 bg-blue-50/30 rounded-xl border border-blue-100">
-                                <div className="flex justify-between items-start">
-                                    <div className="flex-1">
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                            <span className="text-xs font-semibold text-blue-800">✅ Bien seleccionado</span>
-                                            <Badge appearance="filled" color="brand" size="small">
-                                                {mergedBienes.find(b => b.id === formData.bien_id)?.codigo_patrimonial || 'S/C'}
-                                            </Badge>
-                                        </div>
-                                        <p className="text-sm font-semibold text-gray-800 mt-1">
-                                            {mergedBienes.find(b => b.id === formData.bien_id)?.tipo_equipo}
-                                        </p>
-                                        <p className="text-xs text-gray-600">
-                                            {mergedBienes.find(b => b.id === formData.bien_id)?.marca} {mergedBienes.find(b => b.id === formData.bien_id)?.modelo}
-                                        </p>
-                                        <div className="flex gap-2 mt-1">
-                                            <span className="text-[10px] text-gray-400">Serie: {mergedBienes.find(b => b.id === formData.bien_id)?.serie || 'N/A'}</span>
-                                            {getCondicionBadge(mergedBienes.find(b => b.id === formData.bien_id)?.condicion)}
-                                        </div>
-                                    </div>
-                                    <button
-                                        onClick={() => {
-                                            setFormData({ ...formData, bien_id: '' })
-                                            setSearchTermBien('')
-                                        }}
-                                        className="text-xs text-red-500 hover:text-red-700 underline"
-                                    >
-                                        Cambiar
-                                    </button>
+                        {selectedBienIds.length > 0 && !showBienDropdown && (
+                            <div className="mt-3 space-y-2">
+                                <div className="text-xs font-semibold text-blue-800">
+                                    {selectedBienIds.length} bien(es) seleccionado(s) para una misma acta
                                 </div>
+                                {selectedBienIds.map((id, index) => {
+                                    const bien = mergedBienes.find(item => item.id === id)
+                                    if (!bien) return null
+                                    return (
+                                        <div key={id} className="flex items-start justify-between gap-3 p-3 bg-blue-50/30 rounded-xl border border-blue-100">
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="text-xs font-semibold text-blue-800">Bien {index + 1}</span>
+                                                    <Badge appearance="filled" color="brand" size="small">
+                                                        {bien.codigo_patrimonial || 'S/C'}
+                                                    </Badge>
+                                                    {getCondicionBadge(bien.condicion)}
+                                                </div>
+                                                <p className="text-sm font-semibold text-gray-800 mt-1">{bien.tipo_equipo}</p>
+                                                <p className="text-xs text-gray-600">{bien.marca} {bien.modelo}</p>
+                                                <p className="text-[10px] text-gray-400 mt-1">Serie: {bien.serie || 'N/A'}</p>
+                                            </div>
+                                            {!esCierreEdit && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setFormData(prev => {
+                                                            const nextIds = editMode
+                                                                ? []
+                                                                : (prev.bien_ids || []).filter(selectedId => selectedId !== id)
+                                                            return { ...prev, bien_id: nextIds[0] || '', bien_ids: nextIds }
+                                                        })
+                                                    }}
+                                                    className="shrink-0 text-xs text-red-500 hover:text-red-700 underline"
+                                                >
+                                                    Quitar
+                                                </button>
+                                            )}
+                                        </div>
+                                    )
+                                })}
                             </div>
                         )}
                     </div>
@@ -280,7 +303,7 @@ export default function DrawerAsignacion({
 
                 <div className="grid grid-cols-2 gap-4">
                     <div style={{ minWidth: 0 }}>
-                        <Field label="Asignado por / Entregado por">
+                        <Field label="Entregado por" required={!editMode && !esDevueltoOBaja}>
                             <Dropdown
                                 size="small"
                                 value={(() => {
@@ -513,15 +536,15 @@ export default function DrawerAsignacion({
                     />
                 </Field>
 
-                {formData.bien_id && formData.persona_id && (
+                {selectedBienIds.length > 0 && formData.persona_id && (
                     <div className="bg-blue-50/20 rounded-xl p-4 mt-2">
                         <p className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
                             <CheckmarkCircleRegular className="text-green-600" />
-                            Resumen de la Asignación
+                            Resumen de la asignación y acta
                         </p>
                         <div className="grid grid-cols-2 gap-2 text-xs text-gray-600">
-                            <div className="flex items-center gap-1">🔹 <span className="font-medium">Bien:</span> {mergedBienes.find(b => b.id === formData.bien_id)?.tipo_equipo}</div>
-                            <div className="flex items-center gap-1">🔹 <span className="font-medium">Código:</span> {mergedBienes.find(b => b.id === formData.bien_id)?.codigo_patrimonial || 'N/A'}</div>
+                            <div className="flex items-center gap-1">🔹 <span className="font-medium">Bienes:</span> {selectedBienIds.length}</div>
+                            <div className="flex items-center gap-1">🔹 <span className="font-medium">Códigos:</span> {selectedBienIds.map(id => mergedBienes.find(b => b.id === id)?.codigo_patrimonial || 'N/A').join(', ')}</div>
                             <div className="flex items-center gap-1">🔹 <span className="font-medium">Responsable:</span> {mergedPersonas.find(p => p.id === formData.persona_id)?.apellidos}</div>
                             <div className="flex items-center gap-1">🔹 <span className="font-medium">Ubicación:</span> {mergedAmbientes.find(a => a.id === formData.ambiente_id)?.nombre || 'Pendiente'}</div>
                             <div className="flex items-center gap-1 col-span-2">🔹 <span className="font-medium">Fecha:</span> {formData.fecha_asignacion}</div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { handleApiError } from '../lib/errorHandler'
 import { buildMostrarToast } from '../lib/toastUtils'
+import { openActaDocument } from '../lib/actasStorage'
 import { createActaTonerPdf } from '../lib/pdfGeneratorToners'
 import { getEstadoColorToner, TIPOS_TONER } from '../lib/utils'
 import { formatearCodigoOC } from '../lib/ordenCompra'
@@ -572,6 +573,7 @@ export function useGestionToners(dispatchToast) {
             doc.save(`${prefix}_${asignacion.numero_acta || 'NUEVA'}.pdf`)
 
             let uploadedUrl = null
+            let storageError = null
             try {
                 const blob = doc.output('blob')
                 const fileName = `toners/${prefix}_${asignacion.numero_acta || 'NUEVA'}.pdf`
@@ -580,36 +582,24 @@ export function useGestionToners(dispatchToast) {
                     .from('actas')
                     .upload(fileName, blob, { contentType: 'application/pdf', upsert: true })
 
-                if (uploadError) {
-                    if (uploadError.message?.includes('bucket')) {
-                        mostrarToast('⚠️ Crea el bucket "actas" en Supabase Storage (público) y vuelve a generar el acta.', 'warning')
-                    } else {
-                        console.warn('Error subiendo acta:', uploadError)
-                        mostrarToast(`⚠️ Error al subir acta: ${uploadError.message}`, 'warning')
-                    }
-                } else {
-                    const { data: urlData } = supabase.storage
-                        .from('actas')
-                        .getPublicUrl(fileName)
-
-                    if (urlData?.publicUrl) {
-                        uploadedUrl = urlData.publicUrl
-                        const { error: updateError } = await supabase
-                            .from('asignacion_toners')
-                            .update({ acta_url: uploadedUrl })
-                            .eq('id', asignacion.id)
-
-                        if (updateError) {
-                            console.warn('Error guardando acta_url:', updateError)
-                        }
-                    }
-                }
-            } catch (storageError) {
-                console.warn('No se pudo subir el acta al storage:', storageError)
+                if (uploadError) throw uploadError
+                const { error: updateError } = await supabase
+                    .from('asignacion_toners')
+                    .update({ acta_url: fileName })
+                    .eq('id', asignacion.id)
+                if (updateError) throw updateError
+                uploadedUrl = fileName
+            } catch (error) {
+                storageError = error
+                console.warn('No se pudo subir el acta al storage:', error)
             }
 
             await cargarDatos()
-            mostrarToast('Acta generada correctamente 📄', 'success')
+            if (storageError) {
+                mostrarToast(`Acta descargada, pero no se pudo guardar en Supabase: ${storageError.message}`, 'warning')
+            } else {
+                mostrarToast('Acta generada correctamente 📄', 'success')
+            }
             return uploadedUrl
         } catch (error) {
             mostrarToast(handleApiError(error, 'generar acta'), 'error')
@@ -618,9 +608,30 @@ export function useGestionToners(dispatchToast) {
     }
 
     const generarActaManual = async (asignacion) => {
+        const popup = window.open('about:blank', '_blank')
+        if (!popup) {
+            mostrarToast('Permite las ventanas emergentes para abrir el acta.', 'error')
+            return
+        }
+        popup.opener = null
         const url = await generarActa(asignacion)
         if (url) {
-            window.open(`${url}?t=${Date.now()}`, '_blank')
+            try {
+                await openActaDocument(url, popup)
+            } catch (error) {
+                popup.close()
+                mostrarToast(handleApiError(error, 'abrir acta'), 'error')
+            }
+        } else {
+            popup.close()
+        }
+    }
+
+    const abrirActa = async (reference) => {
+        try {
+            await openActaDocument(reference)
+        } catch (error) {
+            mostrarToast(handleApiError(error, 'abrir acta'), 'error')
         }
     }
 
@@ -872,6 +883,6 @@ export function useGestionToners(dispatchToast) {
         detallesTarget, setDetallesTarget,
         submitting,
         impresoraConTonerActivo,
-        handleTerminar, generarActaManual, verHistorial, resetForm,
+        handleTerminar, generarActaManual, abrirActa, verHistorial, resetForm,
     }
 }
