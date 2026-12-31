@@ -128,134 +128,336 @@ export async function createActaAsignacionPdf({
 
     const FONT = doc.getFontList().Outfit ? 'Outfit' : 'Helvetica'
     const acta = actaData || {}
-    const fechaAsignacion = acta.fecha_asignacion || asignacion.fecha_asignacion || new Date().toISOString().slice(0, 10)
-    const fechaAsignacionFormateada = new Date(`${fechaAsignacion}T00:00:00`).toLocaleDateString('es-PE', {
+    const asignacionBase = asignacion || {}
+    const rawItems = acta.items?.length ? acta.items : [asignacionBase]
+    const items = rawItems.map(item => ({
+        source: item,
+        bien: item.bien_snapshot || item.bien || {},
+        asignacion: item.asignacion_snapshot || item
+    }))
+    const firstItem = items[0] || { source: asignacionBase, bien: asignacionBase.bien || {}, asignacion: asignacionBase }
+    const persona = acta.persona_snapshot || personaAsignada || asignacionBase.persona || {}
+    const entregador = acta.persona_origen_snapshot || personaOrigenFetch || asignacionBase.persona_origen || {}
+    const firstNonEmpty = (...values) => values.find(value =>
+        value !== null && value !== undefined && String(value).trim() !== ''
+    )
+    const fechaAsignacion = firstNonEmpty(
+        acta.fecha_asignacion,
+        firstItem.asignacion.fecha_asignacion,
+        asignacionBase.fecha_asignacion
+    ) || new Date().toISOString().slice(0, 10)
+    const fechaEmisionRaw = firstNonEmpty(acta.fecha_emision) || new Date().toISOString().slice(0, 10)
+    const formatDate = value => new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString('es-PE', {
         year: 'numeric',
         month: 'long',
         day: 'numeric'
     })
-    const hoy = new Date()
-    const fechaEmisionRaw = acta.fecha_emision || [
-        hoy.getFullYear(),
-        String(hoy.getMonth() + 1).padStart(2, '0'),
-        String(hoy.getDate()).padStart(2, '0')
-    ].join('-')
-    const fechaEmision = new Date(`${fechaEmisionRaw}T00:00:00`).toLocaleDateString('es-PE', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric'
-    })
-    const numeroActa = acta.numero_acta || asignacion.numero_acta || 'PENDIENTE'
-    const persona = acta.persona_snapshot || personaAsignada || asignacion.persona || {}
-    const entregador = acta.persona_origen_snapshot || personaOrigenFetch || asignacion.persona_origen || {}
-    const items = acta.items?.length ? acta.items : [asignacion]
-    const textoSede = 'En la sede de la Unidad de Gestión Educativa Local de Cajamarca, ubicada en el Jr. Pisagua N° 466.'
+    const fechaAsignacionFormateada = formatDate(fechaAsignacion)
+    const fechaEmision = formatDate(fechaEmisionRaw)
+    const numeroActa = acta.numero_acta || asignacionBase.numero_acta || 'PENDIENTE'
+    const bien = firstItem.bien
+    const ambienteNombre = firstNonEmpty(
+        firstItem.asignacion.ambiente_nombre,
+        firstItem.source.ambiente?.nombre,
+        asignacionBase.ambiente?.nombre
+    ) || 'Almacén General'
+    const pisoNombre = firstNonEmpty(
+        firstItem.asignacion.piso_nombre,
+        firstItem.source.ambiente?.piso?.nombre,
+        asignacionBase.ambiente?.piso?.nombre,
+        firstItem.source.ambiente?.piso?.numero ? `Piso ${firstItem.source.ambiente.piso.numero}` : '',
+        asignacionBase.ambiente?.piso?.numero ? `Piso ${asignacionBase.ambiente.piso.numero}` : ''
+    ) || '-'
+    const ubicacionDetalle = firstNonEmpty(
+        acta.ubicacion_detalle,
+        firstItem.asignacion.ubicacion_detalle,
+        firstItem.source.ubicacion_detalle,
+        asignacionBase.ubicacion_detalle
+    )
+    const ubicacion = [ambienteNombre, ubicacionDetalle].filter(Boolean).join(' - ')
+    const observaciones = firstNonEmpty(
+        acta.observaciones,
+        firstItem.asignacion.observaciones,
+        firstItem.source.observaciones,
+        asignacionBase.observaciones
+    ) || 'Ninguna'
+    const documentoReferencia = firstNonEmpty(
+        acta.documento_referencia,
+        firstItem.asignacion.documento_referencia,
+        firstItem.source.documento_referencia,
+        asignacionBase.documento_referencia
+    )
+    const condiciones = items.map(item => String(item.bien.condicion || '-').trim() || '-')
+    const condicionComun = new Set(condiciones.map(value => value.toLocaleLowerCase('es-PE'))).size === 1
+    const cantidadBienes = items.length
+    const esUnBien = cantidadBienes === 1
 
-    const rows = items.map(item => {
-        const bien = item.bien_snapshot || item.bien || {}
-        return [
-            bien.tipo_equipo || '-',
-            [bien.marca, bien.modelo].filter(Boolean).join(' ') || 'S/M',
-            `${bien.codigo_patrimonial || '-'}\nSerie: ${bien.serie || '-'}`,
-            bien.condicion || '-'
-        ]
-    })
-    const halfWidth = pageW / 2
-    const horizontalMargin = 10
-    const centerGutter = 5
-    const columnWidths = [30, 31, 48, 27]
-    const tableColumnWidths = [...columnWidths, centerGutter, ...columnWidths]
-    const tableHeaders = [
-        'TIPO DE BIEN',
-        'MARCA / MODELO',
-        'CÓDIGO PATRIMONIAL /\nSERIE',
-        'CONDICIÓN'
+    const copyWidth = 130
+    const copyLeft = 10
+    const copyRight = pageW - copyLeft - copyWidth
+    const contentMargin = 5
+    const contentWidth = copyWidth - contentMargin * 2
+    const centerSpacer = copyRight - (copyLeft + copyWidth)
+    const responsableRows = [
+        `Nombres: ${persona.nombres || ''} ${persona.apellidos || ''}`.trim(),
+        `DNI: ${persona.dni || '-'}`,
+        `Cargo: ${persona.cargo || '-'}`
     ]
+    const fechaEnIntroduccion = esUnBien ? `el ${fechaAsignacionFormateada}, ` : ''
+    const textoIntroduccion = `En la ciudad de Cajamarca, ${fechaEnIntroduccion}reunidos en la sede de la Unidad de Gestión Educativa Local de Cajamarca, ubicada en el Jr. Pisagua N° 466, se procede a la ENTREGA - RECEPCIÓN ${esUnBien ? 'del siguiente bien:' : 'de los siguientes bienes:'}`
+    const sharedFields = [
+        { label: 'Ubicación', value: ubicacion },
+        { label: 'Piso', value: pisoNombre },
+        { label: 'Fecha Asignación', value: fechaAsignacionFormateada },
+        ...(!esUnBien && condicionComun ? [{ label: 'Condición', value: condiciones[0] }] : [])
+    ]
+    const sharedRows = []
+    if (!esUnBien) {
+        for (let index = 0; index < sharedFields.length; index += 2) {
+            sharedRows.push(sharedFields.slice(index, index + 2))
+        }
+        const observationValue = documentoReferencia
+            ? `${observaciones} | Documento ref.: ${documentoReferencia}`
+            : observaciones
+        sharedRows.push([{ label: 'Observaciones', value: observationValue }])
+    }
+    const sharedConditionInTable = !esUnBien && !condicionComun
 
     doc.setFont(FONT, 'normal')
+    doc.setFontSize(9)
+    const introLines = doc.splitTextToSize(textoIntroduccion, contentWidth)
+    doc.setFontSize(8)
+    const recipientLines = responsableRows.map(line => doc.splitTextToSize(line, contentWidth))
     doc.setFontSize(7.5)
-    const headerLines = [
-        `Responsable: ${persona.apellidos || ''}, ${persona.nombres || ''}`.trim(),
-        `DNI: ${persona.dni || '-'} | Cargo: ${persona.cargo || '-'}`,
-        `Entrega: ${entregador.apellidos || ''}, ${entregador.nombres || ''}`.trim(),
-        `DNI: ${entregador.dni || '-'} | Cargo: ${entregador.cargo || '-'}`
-    ].map(line => doc.splitTextToSize(line, halfWidth - 10))
-    const locationLines = doc.splitTextToSize(textoSede, halfWidth - 10)
-    const headerDetailsStartY = 34 + locationLines.length * 3.8 + 4
-    const tableStartY = headerDetailsStartY
-        + headerLines.reduce((height, lines) => height + lines.length * 4 + 1.2, 0)
-        + 4
+    const sharedValueWidths = sharedRows.map(row => row.length === 2 ? [42, 38] : [contentWidth - 28])
+    const sharedValueLines = sharedRows.map((row, rowIndex) =>
+        row.map((field, fieldIndex) => doc.splitTextToSize(field.value, sharedValueWidths[rowIndex][fieldIndex]))
+    )
 
-    const drawHeader = (x, label, title, pageNumber) => {
-        doc.setFillColor(0, 120, 212)
-        doc.rect(x, 0, halfWidth, 2.5, 'F')
-
-        if (logoImg) doc.addImage(logoImg, 'PNG', x + 5, 5, 14, 14)
-
-        doc.setFont(FONT, 'bold')
-        doc.setFontSize(8.5)
-        doc.setTextColor(0, 120, 212)
-        doc.text('UNIDAD DE GESTIÓN EDUCATIVA LOCAL DE CAJAMARCA', x + 22, 8)
-
-        doc.setFontSize(7)
-        doc.setTextColor(80, 80, 80)
-        doc.text(label, x + 22, 13)
-
-        doc.setFontSize(9)
-        doc.setTextColor(32, 31, 30)
-        doc.text(title, x + 5, 22)
-
-        doc.setFont(FONT, 'normal')
-        doc.setFontSize(7.3)
-        doc.setTextColor(80, 80, 80)
-        doc.text(`Acta N°: ${numeroActa}`, x + 5, 27)
-        doc.text(`Asignación: ${fechaAsignacionFormateada}`, x + halfWidth - 5, 27, { align: 'right' })
-
-        doc.setFontSize(7)
-        doc.setTextColor(75, 75, 75)
-        doc.text(locationLines, x + 5, 34)
-
-        let y = headerDetailsStartY
-        doc.setFont(FONT, 'normal')
-        doc.setFontSize(7.5)
-        headerLines.forEach(lines => {
-            doc.text(lines, x + 5, y)
-            y += lines.length * 4 + 1.2
+    let tableStartY = 33 + introLines.length * 4.2 + 3 + 5.5
+    recipientLines.forEach(lines => { tableStartY += lines.length * 4.5 })
+    tableStartY += esUnBien ? 10 : 6
+    if (esUnBien) {
+        tableStartY += 2
+    } else {
+        tableStartY += 5.5
+        sharedValueLines.forEach(lines => {
+            tableStartY += Math.max(...lines.map(value => value.length), 1) * 3.5 + 0.8
         })
-
-        doc.setFontSize(6.5)
-        doc.setTextColor(130, 130, 130)
-        doc.text(`Página ${pageNumber}`, x + halfWidth - 5, pageH - 4, { align: 'right' })
+        tableStartY += 3
     }
 
-    autoTable(doc, {
-        head: [[...tableHeaders, '', ...tableHeaders]],
-        body: rows.map(row => [...row, '', ...row]),
-        startY: tableStartY,
-        margin: { top: tableStartY, bottom: 45, left: horizontalMargin, right: horizontalMargin },
-        theme: 'grid',
-        styles: {
-            font: FONT,
-            fontSize: 7.2,
-            cellPadding: { top: 2.8, bottom: 2.8, left: 2, right: 2 },
-            overflow: 'linebreak',
-            valign: 'middle',
-            lineColor: [180, 190, 200],
-            lineWidth: 0.15
-        },
-        headStyles: {
-            fillColor: [0, 120, 212],
-            textColor: [255, 255, 255],
-            fontStyle: 'bold',
-            fontSize: 6.4,
-            halign: 'center',
-            valign: 'middle',
-            cellPadding: { top: 2.5, bottom: 2.5, left: 1.5, right: 1.5 }
-        },
-        columnStyles: Object.fromEntries(
-            tableColumnWidths.map((width, index) => [
+    const copyTitles = {
+        original: esUnBien ? 'ACTA DE ASIGNACIÓN DE BIEN' : 'ACTA DE ASIGNACIÓN DE BIENES',
+        cargo: 'CARGO DE ASIGNACIÓN'
+    }
+    const drawBrandHeader = (x, label, title) => {
+        doc.setFillColor(0, 120, 212)
+        doc.roundedRect(x, 0, copyWidth, 3, 1, 1, 'F')
+
+        const rightEdge = x + copyWidth - contentMargin
+        if (logoImg) doc.addImage(logoImg, 'PNG', rightEdge - 22, 4, 22, 22)
+
+        doc.setFont(FONT, 'bold')
+        doc.setFontSize(9)
+        doc.setTextColor(0, 120, 212)
+        doc.text(label, x + contentMargin, 6)
+
+        doc.setFontSize(13)
+        doc.setTextColor(32, 31, 30)
+        doc.text(title, x + contentMargin, 15)
+
+        doc.setFont(FONT, 'normal')
+        doc.setFontSize(9)
+        doc.setTextColor(96, 94, 92)
+        doc.text(`Acta N°: ${numeroActa}`, x + contentMargin, 22)
+
+        doc.setDrawColor(200, 200, 200)
+        doc.line(x + contentMargin, 28, rightEdge, 28)
+    }
+    const drawCopyTop = (x, label, title) => {
+        drawBrandHeader(x, label, title)
+        let y = 33
+        doc.setFont(FONT, 'normal')
+        doc.setFontSize(9)
+        doc.setTextColor(100, 100, 100)
+        doc.text(introLines, x + contentMargin, y)
+
+        y += introLines.length * 4.2 + 3
+        doc.setFont(FONT, 'bold')
+        doc.setFontSize(9)
+        doc.setTextColor(0, 120, 212)
+        doc.text('DATOS DEL RESPONSABLE', x + contentMargin, y)
+
+        y += 5.5
+        doc.setFont(FONT, 'normal')
+        doc.setFontSize(8)
+        doc.setTextColor(50, 49, 48)
+        recipientLines.forEach(lines => {
+            doc.text(lines, x + contentMargin, y)
+            y += lines.length * 4.5
+        })
+
+        y += esUnBien ? 10 : 6
+        doc.setFont(FONT, 'bold')
+        doc.setFontSize(9)
+        doc.setTextColor(0, 120, 212)
+        if (esUnBien) {
+            doc.text('BIEN ASIGNADO', x + contentMargin, y)
+            return
+        }
+
+        doc.text('DATOS DE LA ASIGNACIÓN', x + contentMargin, y)
+        y += 5.5
+        sharedRows.forEach((row, rowIndex) => {
+            row.forEach((field, fieldIndex) => {
+                const isPaired = row.length === 2
+                const labelX = x + contentMargin + (isPaired && fieldIndex === 1 ? 68 : 0)
+                const valueX = labelX + (isPaired ? (fieldIndex === 0 ? 24 : 14) : 28)
+                doc.setFont(FONT, 'bold')
+                doc.setFontSize(7.5)
+                doc.setTextColor(50, 49, 48)
+                doc.text(`${field.label}:`, labelX, y)
+                doc.setFont(FONT, 'normal')
+                doc.setFontSize(7.5)
+                doc.text(sharedValueLines[rowIndex][fieldIndex], valueX, y)
+            })
+            y += Math.max(...sharedValueLines[rowIndex].map(value => value.length), 1) * 3.5 + 0.8
+        })
+    }
+    const drawContinuationHeader = (x, label, title) => {
+        drawBrandHeader(x, label, title)
+        doc.setFont(FONT, 'normal')
+        doc.setFontSize(8)
+        doc.setTextColor(80, 80, 80)
+        const responsable = `${persona.apellidos || ''}, ${persona.nombres || ''}`.replace(/^, |, $/g, '')
+        doc.text(`Responsable: ${responsable || '-'}`, x + contentMargin, 35)
+        if (esUnBien) {
+            doc.setFont(FONT, 'bold')
+            doc.setFontSize(8)
+            doc.setTextColor(0, 120, 212)
+            doc.text('BIEN ASIGNADO', x + contentMargin, 42)
+        } else {
+            doc.setFont(FONT, 'normal')
+            doc.setFontSize(7)
+            doc.setTextColor(130, 130, 130)
+            doc.text('Continuación del acta', x + contentMargin, 42)
+        }
+    }
+
+    const drawPageHeader = pageNumber => {
+        const drawCopy = (x, label, title) => {
+            if (pageNumber === 1) {
+                drawCopyTop(x, label, title)
+            } else {
+                drawContinuationHeader(x, label, title)
+            }
+        }
+        drawCopy(copyLeft, 'ORIGINAL - Área de Informática', copyTitles.original)
+        drawCopy(copyRight, 'CARGO - Servidor Público', copyTitles.cargo)
+    }
+
+    const drawPageFooter = pageNumber => {
+        doc.setDrawColor(180, 190, 200)
+        doc.setLineDashPattern([3, 3], 0)
+        doc.line(pageW / 2, 0, pageW / 2, pageH)
+        doc.setLineDashPattern([], 0)
+
+        doc.setFont(FONT, 'normal')
+        doc.setFontSize(6.5)
+        doc.setTextColor(130, 130, 130)
+        doc.text(`Página ${pageNumber}`, pageW - contentMargin, pageH - 4, { align: 'right' })
+    }
+
+    const drawSignature = (x, label, signer, signatureY) => {
+        const lineWidth = 50
+        const lineX = x + contentMargin
+        doc.setDrawColor(50, 49, 48)
+        doc.line(lineX, signatureY, lineX + lineWidth, signatureY)
+        doc.setFont(FONT, 'bold')
+        doc.setFontSize(8)
+        doc.setTextColor(50, 49, 48)
+        doc.text(label, lineX, signatureY + 4.5)
+
+        const name = `${signer.apellidos || ''}, ${signer.nombres || ''}`.replace(/^, |, $/g, '') || '-'
+        const entries = [
+            name,
+            `DNI: ${signer.dni || '-'}`,
+            `Cargo: ${signer.cargo || '-'}`
+        ]
+        let textY = signatureY + 10
+        doc.setFont(FONT, 'normal')
+        doc.setFontSize(7)
+        doc.setTextColor(80, 80, 80)
+        entries.forEach(entry => {
+            const lines = doc.splitTextToSize(entry, lineWidth)
+            doc.text(lines, lineX, textY)
+            textY += lines.length * 3.2 + 0.6
+        })
+    }
+
+    const drawSignaturesAndEmission = finalY => {
+        doc.setFont(FONT, 'normal')
+        doc.setFontSize(7)
+        const footerY = pageH - 7
+        const signatureTextHeight = Math.max(
+            ...[entregador, persona].map(signer => {
+                const name = `${signer.apellidos || ''}, ${signer.nombres || ''}`.replace(/^, |, $/g, '') || '-'
+                return [name, `DNI: ${signer.dni || '-'}`, `Cargo: ${signer.cargo || '-'}`]
+                    .reduce((height, entry) => height + doc.splitTextToSize(entry, 50).length * 3.2 + 0.6, 10)
+            })
+        )
+        const signatureY = Math.min(finalY + (esUnBien ? 22 : 18), footerY - signatureTextHeight - 5)
+        const separatorY = finalY + 5
+
+        doc.setDrawColor(200, 200, 200)
+        doc.line(copyLeft + contentMargin, separatorY, copyLeft + copyWidth - contentMargin, separatorY)
+        doc.line(copyRight + contentMargin, separatorY, copyRight + copyWidth - contentMargin, separatorY)
+        drawSignature(copyLeft, 'ENTREGÓ CONFORME', entregador, signatureY)
+        drawSignature(copyRight, 'RECIBÍ CONFORME', persona, signatureY)
+
+        doc.setFont(FONT, 'normal')
+        doc.setFontSize(7)
+        doc.setTextColor(130, 130, 130)
+        doc.text(`Fecha de emisión: ${fechaEmision}`, copyLeft + contentMargin, footerY)
+        doc.text(`Fecha de emisión: ${fechaEmision}`, copyRight + contentMargin, footerY)
+    }
+
+    const pageHooks = {
+        willDrawPage: data => drawPageHeader(data.pageNumber),
+        didDrawPage: data => drawPageFooter(data.pageNumber)
+    }
+
+    if (esUnBien) {
+        const singleRows = [
+            ['Tipo', bien.tipo_equipo || '-'],
+            ['Marca / Modelo', [bien.marca, bien.modelo].filter(Boolean).join(' ') || 'S/M'],
+            ['Código Patrimonial', bien.codigo_patrimonial || '-'],
+            ['Serie', bien.serie || '-'],
+            ['Condición', bien.condicion || '-'],
+            ['Ubicación', ubicacion],
+            ['Piso', pisoNombre],
+            ['Fecha Asignación', fechaAsignacion],
+            ...(documentoReferencia ? [['Documento de referencia', documentoReferencia]] : []),
+            ['Observaciones', observaciones]
+        ]
+        const singleWidths = [42, 78, centerSpacer + 10, 42, 78]
+
+        autoTable(doc, {
+            body: singleRows.map(([label, value]) => [label, value, '', label, value]),
+            startY: tableStartY,
+            margin: { top: 48, bottom: 52, left: 15, right: 15 },
+            theme: 'plain',
+            styles: {
+                font: FONT,
+                fontSize: 8,
+                cellPadding: { top: 1.8, bottom: 1.8, left: 0, right: 0 },
+                overflow: 'linebreak',
+                valign: 'middle'
+            },
+            columnStyles: Object.fromEntries(singleWidths.map((width, index) => [
                 index,
-                index === 4
+                index === 2
                     ? {
                         cellWidth: width,
                         fillColor: [255, 255, 255],
@@ -264,55 +466,110 @@ export async function createActaAsignacionPdf({
                         lineWidth: 0,
                         cellPadding: 0
                     }
-                    : { cellWidth: width }
-            ])
-        ),
-        willDrawPage: () => {
-            const pageNumber = doc.internal.getCurrentPageInfo().pageNumber
-            drawHeader(0, 'ORIGINAL - Área de Informática', 'ACTA DE ASIGNACIÓN', pageNumber)
-            drawHeader(halfWidth, 'CARGO - Servidor Público', 'CARGO DE ASIGNACIÓN', pageNumber)
-        },
-        didDrawPage: () => {
-            doc.setDrawColor(180, 180, 180)
-            doc.setLineDashPattern([2, 2], 0)
-            doc.line(halfWidth, 0, halfWidth, pageH)
-            doc.setLineDashPattern([], 0)
+                    : {
+                        cellWidth: width,
+                        ...(index === 0 || index === 3 ? { fontStyle: 'bold' } : {})
+                    }
+            ])),
+            ...pageHooks
+        })
+    } else {
+        const copyColumnWidths = sharedConditionInTable
+            ? [8, 22, 29, 53, 18]
+            : [8, 22, 32, 68]
+        const copyColumnCount = copyColumnWidths.length
+        const spacerIndex = copyColumnCount
+        const rightCopyStart = copyColumnCount + 1
+        const tableColumnWidths = [...copyColumnWidths, centerSpacer, ...copyColumnWidths]
+        const tableHeaders = [
+            'N°',
+            'TIPO DE BIEN',
+            'MARCA / MODELO',
+            'CÓDIGO PATRIMONIAL /\nSERIE',
+            ...(sharedConditionInTable ? ['CONDICIÓN'] : [])
+        ]
+        const rows = items.map((item, index) => {
+            const row = [
+                String(index + 1),
+                item.bien.tipo_equipo || '-',
+                [item.bien.marca, item.bien.modelo].filter(Boolean).join(' ') || 'S/M',
+                `${item.bien.codigo_patrimonial || '-'}\nSerie: ${item.bien.serie || '-'}`
+            ]
+            if (sharedConditionInTable) row.push(condiciones[index])
+            return row
+        })
+        const codeColumns = [3, rightCopyStart + 3]
+        const spacerStyle = {
+            cellWidth: centerSpacer,
+            fillColor: [255, 255, 255],
+            textColor: [255, 255, 255],
+            lineColor: [255, 255, 255],
+            lineWidth: 0,
+            cellPadding: 0
         }
-    })
 
-    const signatureY = doc.lastAutoTable.finalY + 10
-    const drawSignature = (x, label, signer) => {
-        const lineWidth = 59
-        doc.setDrawColor(50, 49, 48)
-        doc.line(x, signatureY, x + lineWidth, signatureY)
-        doc.setFont(FONT, 'bold')
-        doc.setFontSize(7)
-        doc.setTextColor(50, 49, 48)
-        doc.text(label, x, signatureY + 4)
+        autoTable(doc, {
+            head: [[...tableHeaders, '', ...tableHeaders]],
+            body: rows.map(row => [...row, '', ...row]),
+            startY: tableStartY,
+            margin: { top: 48, bottom: 42, left: copyLeft, right: copyLeft },
+            theme: 'grid',
+            styles: {
+                font: FONT,
+                fontSize: 7.3,
+                cellPadding: { top: 1.8, bottom: 1.8, left: 2, right: 2 },
+                overflow: 'linebreak',
+                valign: 'middle',
+                lineColor: [190, 198, 205],
+                lineWidth: 0.15
+            },
+            headStyles: {
+                fillColor: [0, 120, 212],
+                textColor: [255, 255, 255],
+                fontStyle: 'bold',
+                fontSize: 6.7,
+                halign: 'center',
+                valign: 'middle',
+                cellPadding: { top: 2, bottom: 2, left: 1.5, right: 1.5 }
+            },
+            columnStyles: Object.fromEntries(
+                tableColumnWidths.map((width, index) => [
+                    index,
+                    index === spacerIndex
+                        ? spacerStyle
+                        : { cellWidth: width }
+                ])
+            ),
+            willDrawCell: data => {
+                if (data.section === 'body' && codeColumns.includes(data.column.index)) {
+                    data.cell.text = []
+                }
+            },
+            didDrawCell: data => {
+                if (data.section !== 'body' || !codeColumns.includes(data.column.index)) return
 
-        doc.setFont(FONT, 'normal')
-        doc.setFontSize(6.8)
-        doc.setTextColor(80, 80, 80)
-        const nombre = `${signer.apellidos || ''}, ${signer.nombres || ''}`.replace(/^, |, $/g, '')
-        const nombreLines = doc.splitTextToSize(nombre || '-', lineWidth)
-        doc.text(nombreLines, x, signatureY + 8)
-        const metaLines = doc.splitTextToSize(
-            `DNI: ${signer.dni || '-'} | Cargo: ${signer.cargo || '-'}`,
-            lineWidth
-        )
-        doc.text(metaLines, x, signatureY + 8 + nombreLines.length * 3.2)
+                const textX = data.cell.x + 2
+                const maxWidth = data.cell.width - 4
+                const [codigoPatrimonial = '-', ...serieParts] = String(data.cell.raw || '').split('\n')
+                const codeLines = doc.splitTextToSize(codigoPatrimonial || '-', maxWidth)
+                const seriesLines = doc.splitTextToSize(serieParts.join(' ') || 'Serie: -', maxWidth)
+                const codeY = data.cell.y + 3
+
+                doc.setFont(FONT, 'normal')
+                doc.setFontSize(7.3)
+                doc.setLineHeightFactor(1.3)
+                doc.setTextColor(50, 49, 48)
+                doc.text(codeLines, textX, codeY)
+
+                doc.setFontSize(6.3)
+                doc.setTextColor(115, 115, 115)
+                doc.text(seriesLines, textX, codeY + codeLines.length * 3.2)
+            },
+            ...pageHooks
+        })
     }
-    const drawSignatures = (x) => {
-        drawSignature(x + 5, 'ENTREGÓ CONFORME', entregador)
-        drawSignature(x + halfWidth - 64, 'RECIBÍ CONFORME', persona)
-        doc.setFont(FONT, 'normal')
-        doc.setFontSize(6.8)
-        doc.setTextColor(130, 130, 130)
-        doc.text(`Emisión: ${fechaEmision}`, x + 5, signatureY + 29)
-    }
 
-    drawSignatures(0)
-    drawSignatures(halfWidth)
+    drawSignaturesAndEmission(doc.lastAutoTable.finalY)
     return doc
 }
 
