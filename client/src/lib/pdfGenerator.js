@@ -14,7 +14,7 @@ export function createActaCargoPdf({ personaNombre, personaApellidos, personaDat
     doc.setFont('Helvetica', 'bold')
     doc.setFontSize(18)
     doc.setTextColor(32, 31, 30)
-    doc.text('ACTA DE ASIGNACIÓN Y CARGO DE BIENES', 20, 20)
+    doc.text('CARGO TOTAL DE BIENES ASIGNADOS', 20, 20)
 
     doc.setFont('Helvetica', 'normal')
     doc.setFontSize(10)
@@ -44,6 +44,8 @@ export function createActaCargoPdf({ personaNombre, personaApellidos, personaDat
         { header: 'Marca/Modelo', dataKey: 'modelo' },
         { header: 'Código Patrimonial', dataKey: 'codigo' },
         { header: 'Serie', dataKey: 'serie' },
+        { header: 'Acta origen', dataKey: 'acta' },
+        { header: 'Usuario efectivo', dataKey: 'usuario' },
         { header: 'Ubicación', dataKey: 'ubicacion' }
     ]
 
@@ -52,6 +54,8 @@ export function createActaCargoPdf({ personaNombre, personaApellidos, personaDat
         modelo: `${asig.bien?.marca || 'S/M'} ${asig.bien?.modelo || 'S/M'}`,
         codigo: asig.bien?.codigo_patrimonial || '-',
         serie: asig.bien?.serie || '-',
+        acta: asig.numero_acta || 'Sin acta',
+        usuario: asig.usuario_efectivo || 'Responsable institucional',
         ubicacion: asig.ambiente?.nombre || 'Almacén General'
     }))
 
@@ -83,6 +87,91 @@ export function createActaCargoPdf({ personaNombre, personaApellidos, personaDat
     doc.setTextColor(150, 150, 150)
     doc.text('Documento de control patrimonial - Copia para el servidor', 20, finalY + 22)
     doc.text(`Total de bienes asignados: ${bienesPersona.length}`, 20, finalY + 29)
+
+    return doc
+}
+
+export function createRelacionBienesPdf({ personaData, bienesSeleccionados }) {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+    const pageW = doc.internal.pageSize.width
+    const pageH = doc.internal.pageSize.height
+    const fechaActual = new Date().toLocaleDateString('es-PE', {
+        year: 'numeric', month: 'long', day: 'numeric'
+    })
+
+    doc.setFillColor(0, 120, 212)
+    doc.rect(0, 0, pageW, 3, 'F')
+    doc.setFont('Helvetica', 'bold')
+    doc.setFontSize(16)
+    doc.setTextColor(32, 31, 30)
+    doc.text('RELACIÓN DE BIENES SELECCIONADOS', 15, 18)
+    doc.setFont('Helvetica', 'normal')
+    doc.setFontSize(9)
+    doc.setTextColor(96, 94, 92)
+    doc.text(`Fecha de emisión: ${fechaActual}`, 15, 25)
+    doc.text('Relación informativa; no reemplaza ni modifica las actas de asignación originales.', 15, 31)
+
+    doc.setFont('Helvetica', 'bold')
+    doc.setFontSize(10)
+    doc.setTextColor(0, 120, 212)
+    doc.text('RESPONSABLE INSTITUCIONAL', 15, 42)
+    doc.setFont('Helvetica', 'normal')
+    doc.setFontSize(9)
+    doc.setTextColor(50, 49, 48)
+    doc.text(`Nombre: ${[personaData?.nombres, personaData?.apellidos].filter(Boolean).join(' ') || '-'}`, 15, 49)
+    doc.text(`DNI: ${personaData?.dni || '-'}    Cargo: ${personaData?.cargo || '-'}`, 15, 55)
+
+    const rows = bienesSeleccionados.map((asignacion, index) => ({
+        numero: String(index + 1),
+        acta: asignacion.numero_acta || asignacion.acta?.numero_acta || 'Sin acta',
+        fecha: asignacion.fecha_asignacion || '-',
+        bien: asignacion.bien?.tipo_equipo || '-',
+        modelo: [asignacion.bien?.marca, asignacion.bien?.modelo].filter(Boolean).join(' ') || 'S/M',
+        codigo: asignacion.bien?.codigo_patrimonial || '-',
+        serie: asignacion.bien?.serie || '-',
+        usuario: asignacion.usuario_efectivo || 'Responsable institucional',
+        ubicacion: [asignacion.ambiente?.nombre, asignacion.ubicacion_detalle].filter(Boolean).join(' - ') || 'Almacén General'
+    }))
+
+    autoTable(doc, {
+        columns: [
+            { header: 'N°', dataKey: 'numero' },
+            { header: 'Acta origen', dataKey: 'acta' },
+            { header: 'Fecha asignación', dataKey: 'fecha' },
+            { header: 'Tipo de bien', dataKey: 'bien' },
+            { header: 'Marca / Modelo', dataKey: 'modelo' },
+            { header: 'Código', dataKey: 'codigo' },
+            { header: 'Serie', dataKey: 'serie' },
+            { header: 'Usuario efectivo', dataKey: 'usuario' },
+            { header: 'Ubicación', dataKey: 'ubicacion' }
+        ],
+        body: rows,
+        startY: 62,
+        margin: { top: 18, bottom: 16, left: 15, right: 15 },
+        theme: 'grid',
+        styles: {
+            font: 'Helvetica',
+            fontSize: 7,
+            cellPadding: 2,
+            overflow: 'linebreak',
+            valign: 'middle',
+            lineColor: [190, 198, 205],
+            lineWidth: 0.15
+        },
+        headStyles: {
+            fillColor: [0, 120, 212],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7
+        },
+        didDrawPage: () => {
+            doc.setFont('Helvetica', 'normal')
+            doc.setFontSize(7)
+            doc.setTextColor(130, 130, 130)
+            doc.text(`Total: ${bienesSeleccionados.length} bien(es)`, 15, pageH - 7)
+            doc.text(`Página ${doc.internal.getCurrentPageInfo().pageNumber}`, pageW - 15, pageH - 7, { align: 'right' })
+        }
+    })
 
     return doc
 }
@@ -175,6 +264,11 @@ export async function createActaAsignacionPdf({
         asignacionBase.ubicacion_detalle
     )
     const ubicacion = [ambienteNombre, ubicacionDetalle].filter(Boolean).join(' - ')
+    const usuarioEfectivo = firstNonEmpty(
+        firstItem.asignacion.usuario_efectivo,
+        firstItem.source.usuario_efectivo,
+        asignacionBase.usuario_efectivo
+    )
     const observaciones = firstNonEmpty(
         acta.observaciones,
         firstItem.asignacion.observaciones,
@@ -189,6 +283,12 @@ export async function createActaAsignacionPdf({
     )
     const condiciones = items.map(item => String(item.bien.condicion || '-').trim() || '-')
     const condicionComun = new Set(condiciones.map(value => value.toLocaleLowerCase('es-PE'))).size === 1
+    const usuariosEfectivos = items.map(item =>
+        String(item.asignacion.usuario_efectivo || item.source.usuario_efectivo || '').trim()
+    )
+    const usuariosEfectivosDistintos = new Set(usuariosEfectivos.map(value => value.toLocaleLowerCase('es-PE')))
+    const usuarioEfectivoComun = usuariosEfectivosDistintos.size === 1
+    const usuarioEfectivoVaría = !usuarioEfectivoComun && usuariosEfectivos.some(Boolean)
     const cantidadBienes = items.length
     const esUnBien = cantidadBienes === 1
 
@@ -204,7 +304,8 @@ export async function createActaAsignacionPdf({
         `Cargo: ${persona.cargo || '-'}`
     ]
     const fechaEnIntroduccion = esUnBien ? `el ${fechaAsignacionFormateada}, ` : ''
-    const textoIntroduccion = `En la ciudad de Cajamarca, ${fechaEnIntroduccion}reunidos en la sede de la Unidad de Gestión Educativa Local de Cajamarca, ubicada en el Jr. Pisagua N° 466, se procede a la ENTREGA - RECEPCIÓN ${esUnBien ? 'del siguiente bien:' : 'de los siguientes bienes:'}`
+    const detalleBien = acta.detalle_bien_label ? ` ${acta.detalle_bien_label}.` : ''
+    const textoIntroduccion = `En la ciudad de Cajamarca, ${fechaEnIntroduccion}reunidos en la sede de la Unidad de Gestión Educativa Local de Cajamarca, ubicada en el Jr. Pisagua N° 466, se procede a la ENTREGA - RECEPCIÓN ${esUnBien ? 'del siguiente bien:' : 'de los siguientes bienes:'}${detalleBien}`
     const sharedFields = [
         { label: 'Ubicación', value: ubicacion },
         { label: 'Piso', value: pisoNombre },
@@ -215,6 +316,9 @@ export async function createActaAsignacionPdf({
     if (!esUnBien) {
         for (let index = 0; index < sharedFields.length; index += 2) {
             sharedRows.push(sharedFields.slice(index, index + 2))
+        }
+        if (usuarioEfectivoComun && usuariosEfectivos[0]) {
+            sharedRows.push([{ label: 'Usuario efectivo', value: usuariosEfectivos[0] }])
         }
         const observationValue = documentoReferencia
             ? `${observaciones} | Documento ref.: ${documentoReferencia}`
@@ -444,6 +548,7 @@ export async function createActaAsignacionPdf({
             ['Código Patrimonial', bien.codigo_patrimonial || '-'],
             ['Serie', bien.serie || '-'],
             ['Condición', bien.condicion || '-'],
+            ...(usuarioEfectivo ? [['Usuario efectivo', usuarioEfectivo]] : []),
             ['Ubicación', ubicacion],
             ['Piso', pisoNombre],
             ['Fecha Asignación', fechaAsignacion],
@@ -483,9 +588,14 @@ export async function createActaAsignacionPdf({
             ...pageHooks
         })
     } else {
-        const copyColumnWidths = sharedConditionInTable
-            ? [8, 22, 29, 53, 18]
-            : [8, 22, 32, 68]
+        const sharedUserInTable = !usuarioEfectivoComun && usuarioEfectivoVaría
+        const copyColumnWidths = sharedConditionInTable && sharedUserInTable
+            ? [8, 18, 24, 42, 17, 21]
+            : sharedConditionInTable
+                ? [8, 22, 29, 53, 18]
+                : sharedUserInTable
+                    ? [8, 21, 31, 48, 22]
+                    : [8, 22, 32, 68]
         const copyColumnCount = copyColumnWidths.length
         const spacerIndex = copyColumnCount
         const rightCopyStart = copyColumnCount + 1
@@ -495,7 +605,8 @@ export async function createActaAsignacionPdf({
             'TIPO DE BIEN',
             'MARCA / MODELO',
             'CÓDIGO PATRIMONIAL /\nSERIE',
-            ...(sharedConditionInTable ? ['CONDICIÓN'] : [])
+            ...(sharedConditionInTable ? ['CONDICIÓN'] : []),
+            ...(sharedUserInTable ? ['USUARIO EFECTIVO'] : [])
         ]
         const rows = items.map((item, index) => {
             const row = [
@@ -505,6 +616,7 @@ export async function createActaAsignacionPdf({
                 `${item.bien.codigo_patrimonial || '-'}\nSerie: ${item.bien.serie || '-'}`
             ]
             if (sharedConditionInTable) row.push(condiciones[index])
+            if (sharedUserInTable) row.push(usuariosEfectivos[index] || 'Responsable')
             return row
         })
         const codeColumns = [3, rightCopyStart + 3]

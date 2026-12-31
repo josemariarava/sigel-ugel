@@ -382,6 +382,22 @@ export default function DrawerAsignacion({
                     </div>
                 )}
 
+                {!esCierreEdit && (
+                    <Field
+                        label="Usuario efectivo (opcional)"
+                        hint="Usuario distinto del responsable institucional. Se aplicará a todos los bienes de este lote; luego puedes editar cada asignación por separado."
+                    >
+                        <Input
+                            size="small"
+                            name="usuario_efectivo"
+                            value={formData.usuario_efectivo || ''}
+                            onChange={handleInputChange}
+                            placeholder="Ej. Nombre del locador o usuario del equipo"
+                            maxLength={150}
+                        />
+                    </Field>
+                )}
+
                 <div className="grid grid-cols-2 gap-4">
                     <Field label="Piso / Nivel">
                         <Dropdown

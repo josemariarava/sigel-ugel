@@ -56,7 +56,7 @@ export default function DrawerTraslado({
     infoNuevoResponsable, setInfoNuevoResponsable,
     infoNuevoAmbiente, setInfoNuevoAmbiente,
     handleNuevoResponsableChange, handleNuevoAmbienteChange,
-    handleTraslado, resetTrasladoForm,
+    handleTraslado,
     personas, todosLosAmbientes, areas,
     submitting,
     requestCloseTrasladoDrawer
@@ -74,6 +74,7 @@ export default function DrawerTraslado({
             motivo_especifico: '',
             persona_origen_id: '',
             documento_referencia: '',
+            usuario_efectivo: '',
             observaciones: ''
         })
         setInfoNuevoResponsable(null)
@@ -199,6 +200,19 @@ export default function DrawerTraslado({
                                 <p className="text-xs text-gray-500">Código: {infoNuevoAmbiente.codigo} | {infoNuevoAmbiente.piso}</p>
                             </div>
                         )}
+
+                        <Field
+                            label="Usuario efectivo (opcional)"
+                            hint="Si el bien lo usará otra persona, anótala aquí sin cambiar al responsable institucional."
+                        >
+                            <Input
+                                size="small"
+                                value={trasladoData.usuario_efectivo || ''}
+                                onChange={(e) => setTrasladoData({ ...trasladoData, usuario_efectivo: e.target.value })}
+                                placeholder="Ej. Nombre del locador o usuario del equipo"
+                                maxLength={150}
+                            />
+                        </Field>
                     </>
                 )}
 

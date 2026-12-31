@@ -3,7 +3,12 @@ import { supabase } from '../lib/supabaseClient'
 import { handleApiError } from '../lib/errorHandler'
 import { buildMostrarToast } from '../lib/toastUtils'
 import { openActaDocument } from '../lib/actasStorage'
-import { createActaCargoPdf, createActaAsignacionPdf, createActaDevolucionPdf } from '../lib/pdfGenerator'
+import {
+    createActaCargoPdf,
+    createActaAsignacionPdf,
+    createActaDevolucionPdf,
+    createRelacionBienesPdf
+} from '../lib/pdfGenerator'
 import { getEstadoColorAsignacion, TIPOS_CONSUMIBLES } from '../lib/utils'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
@@ -55,6 +60,7 @@ export function useAsignaciones(dispatchToast) {
     const [openDetalleModal, setOpenDetalleModal] = useState(false)
     const [selectedPersonaDetalle, setSelectedPersonaDetalle] = useState(null)
     const [bienesPorPersona, setBienesPorPersona] = useState([])
+    const [selectedRelacionIds, setSelectedRelacionIds] = useState([])
     const [asignacionesToners, setAsignacionesToners] = useState([])
 
     const [infoResponsable, setInfoResponsable] = useState(null)
@@ -69,6 +75,7 @@ export function useAsignaciones(dispatchToast) {
         motivo: '',
         motivo_especifico: '',
         documento_referencia: '',
+        usuario_efectivo: '',
         fecha: new Date().toISOString().split('T')[0],
         observaciones: '',
         persona_origen_id: ''
@@ -82,6 +89,7 @@ export function useAsignaciones(dispatchToast) {
         fecha_asignacion: new Date().toISOString().split('T')[0],
         documento_referencia: '',
         persona_origen_id: '',
+        usuario_efectivo: '',
         motivo: '',
         observaciones: '',
         ubicacion_detalle: '',
@@ -306,6 +314,7 @@ export function useAsignaciones(dispatchToast) {
             asig.estado_asignacion === ESTADOS.ASIGNACION.ACTIVO
         )
         setBienesPorPersona(bienesAsignados)
+        setSelectedRelacionIds([])
         setSelectedPersonaDetalle({
             id: personaId,
             nombre: `${personaNombre} ${personaApellidos}`,
@@ -313,6 +322,13 @@ export function useAsignaciones(dispatchToast) {
             personaData: personas.find(p => p.id === personaId)
         })
         setOpenDetalleModal(true)
+    }
+
+    const toggleRelacionBien = asignacionId => {
+        setSelectedRelacionIds(prev => prev.includes(asignacionId)
+            ? prev.filter(id => id !== asignacionId)
+            : [...prev, asignacionId]
+        )
     }
 
     const verBienesPorUbicacion = (ambienteId) => {
@@ -325,6 +341,7 @@ export function useAsignaciones(dispatchToast) {
             .filter(asig => asig.ambiente_id === ambienteId)
             .map(asig => ({ ...asig, _esToner: true }))
         setBienesPorPersona([...bienesEnUbicacion, ...tonersEnUbicacion])
+        setSelectedRelacionIds([])
         setSelectedPersonaDetalle({
             id: ambienteId,
             nombre: ambienteSeleccionado?.nombre || 'Ambiente',
@@ -430,7 +447,34 @@ export function useAsignaciones(dispatchToast) {
         }
     }
 
-    const generarActaAsignacion = async (asignacion) => {
+    const generarRelacionBienes = async () => {
+        try {
+            setExportando(true)
+            const bienesSeleccionados = bienesPorPersona.filter(asignacion =>
+                !asignacion._esToner &&
+                selectedRelacionIds.includes(asignacion.id) &&
+                asignacion.estado_asignacion === ESTADOS.ASIGNACION.ACTIVO
+            )
+
+            if (bienesSeleccionados.length === 0) {
+                mostrarToast('Seleccione al menos un bien activo para generar la relación', 'error')
+                return
+            }
+
+            const personaData = selectedPersonaDetalle?.personaData ||
+                personas.find(persona => persona.id === selectedPersonaDetalle?.id)
+            const doc = createRelacionBienesPdf({ personaData, bienesSeleccionados })
+            const personaApellidos = personaData?.apellidos || 'responsable'
+            doc.save(`Relacion_Bienes_${personaApellidos}_${new Date().toISOString().split('T')[0]}.pdf`)
+            mostrarToast('Relación informativa de bienes seleccionados generada correctamente 📄', 'success')
+        } catch (error) {
+            mostrarToast(handleApiError(error, 'generar relación de bienes'), 'error')
+        } finally {
+            setExportando(false)
+        }
+    }
+
+    const generarDocumentoActaAsignacion = async (asignacion, incluirLote) => {
         try {
             setExportando(true)
             let asignacionActual = asignacion
@@ -439,7 +483,7 @@ export function useAsignaciones(dispatchToast) {
             if (asignacion.id) {
                 const { data: fresh, error: freshError } = await supabase
                     .from('asignaciones')
-                    .select('fecha_asignacion,acta_id,numero_acta,persona_id,persona_origen_id')
+                    .select('fecha_asignacion,acta_id,numero_acta,persona_id,persona_origen_id,usuario_efectivo')
                     .eq('id', asignacion.id)
                     .single()
                 if (freshError) throw freshError
@@ -457,6 +501,38 @@ export function useAsignaciones(dispatchToast) {
                 if (error) throw error
                 acta = data
             }
+
+            const detallesActa = Array.isArray(acta?.items)
+                ? [...acta.items].sort((a, b) => String(a.bien_id || '').localeCompare(String(b.bien_id || '')))
+                : []
+            const detalleIndex = detallesActa.findIndex(item =>
+                item.asignacion_id === asignacionActual.id ||
+                (!item.asignacion_id && item.bien_id === asignacionActual.bien_id)
+            )
+            const detalleSeleccionado = detalleIndex >= 0 ? detallesActa[detalleIndex] : null
+            const detalleFallback = {
+                asignacion_id: asignacionActual.id,
+                bien_id: asignacionActual.bien_id,
+                bien_snapshot: asignacionActual.bien || {},
+                asignacion_snapshot: {
+                    ...asignacionActual,
+                    usuario_efectivo: asignacionActual.usuario_efectivo || '',
+                    ambiente_nombre: asignacionActual.ambiente?.nombre,
+                    piso_nombre: asignacionActual.ambiente?.piso?.nombre
+                }
+            }
+            const imprimirActaIndividualDeLote = !incluirLote && detallesActa.length > 1
+            const actaParaPdf = acta
+                ? {
+                    ...acta,
+                    items: incluirLote
+                        ? detallesActa
+                        : [detalleSeleccionado || detalleFallback],
+                    ...(!incluirLote && detallesActa.length > 1 ? {
+                        detalle_bien_label: `Copia individual: bien ${detalleIndex >= 0 ? detalleIndex + 1 : 1} de ${detallesActa.length} del acta ${acta.numero_acta}`
+                    } : {})
+                }
+                : null
 
             let personaData = acta?.persona_snapshot || asignacionActual.persona
             if ((!personaData || !personaData.nombres) && asignacionActual.persona_id) {
@@ -488,13 +564,14 @@ export function useAsignaciones(dispatchToast) {
             ].join('-')
             const doc = await createActaAsignacionPdf({
                 asignacion: asignacionActual,
-                acta: acta ? { ...acta, fecha_emision: fechaEmision } : null,
+                acta: actaParaPdf ? { ...actaParaPdf, fecha_emision: fechaEmision } : null,
                 personaAsignada: personaData,
                 personaOrigenFetch: personaOrigenData
             })
 
             const numeroActa = acta?.numero_acta || asignacionActual.numero_acta || 'NUEVA'
-            if (actaId && !acta?.fecha_emision) {
+            const actualizarActaOriginal = actaId && !imprimirActaIndividualDeLote
+            if (actualizarActaOriginal && !acta?.fecha_emision) {
                 const { error } = await supabase
                     .from('actas_asignacion')
                     .update({ fecha_emision: fechaEmision })
@@ -502,51 +579,60 @@ export function useAsignaciones(dispatchToast) {
                 if (error) throw error
                 acta = { ...acta, fecha_emision: fechaEmision }
             }
-            doc.save(`Acta_Equipo_${numeroActa}.pdf`)
+            const nombreArchivo = imprimirActaIndividualDeLote
+                ? `Acta_Equipo_${numeroActa}_Bien_${detalleIndex >= 0 ? detalleIndex + 1 : 'individual'}.pdf`
+                : `Acta_Equipo_${numeroActa}.pdf`
+            doc.save(nombreArchivo)
 
             let storageError = null
-            try {
-                const blob = doc.output('blob')
-                const fileName = `actas/equipos/Acta_Equipo_${numeroActa}.pdf`
+            if (!imprimirActaIndividualDeLote) {
+                try {
+                    const blob = doc.output('blob')
+                    const fileName = `actas/equipos/Acta_Equipo_${numeroActa}.pdf`
 
-                const { error: uploadError } = await supabase.storage
-                    .from('actas')
-                    .upload(fileName, blob, { contentType: 'application/pdf', upsert: true })
+                    const { error: uploadError } = await supabase.storage
+                        .from('actas')
+                        .upload(fileName, blob, { contentType: 'application/pdf', upsert: true })
 
-                if (uploadError) throw uploadError
-                if (actaId) {
-                    const { error: actaUpdateError } = await supabase
-                        .from('actas_asignacion')
-                        .update({ acta_url: fileName })
-                        .eq('id', actaId)
-                    if (actaUpdateError) throw actaUpdateError
-                    const { error: assignmentsUpdateError } = await supabase
-                        .from('asignaciones')
-                        .update({ acta_url: fileName })
-                        .eq('acta_id', actaId)
-                    if (assignmentsUpdateError) throw assignmentsUpdateError
-                    setAsignaciones(prev => prev.map(row =>
-                        row.acta_id === actaId ? { ...row, acta_url: fileName } : row
-                    ))
-                } else {
-                    const { error: updateError } = await supabase
-                        .from('asignaciones')
-                        .update({ acta_url: fileName })
-                        .eq('id', asignacionActual.id)
-                    if (updateError) throw updateError
-                    setAsignaciones(prev => prev.map(row =>
-                        row.id === asignacionActual.id ? { ...row, acta_url: fileName } : row
-                    ))
+                    if (uploadError) throw uploadError
+                    if (actaId) {
+                        const { error: actaUpdateError } = await supabase
+                            .from('actas_asignacion')
+                            .update({ acta_url: fileName })
+                            .eq('id', actaId)
+                        if (actaUpdateError) throw actaUpdateError
+                        const { error: assignmentsUpdateError } = await supabase
+                            .from('asignaciones')
+                            .update({ acta_url: fileName })
+                            .eq('acta_id', actaId)
+                        if (assignmentsUpdateError) throw assignmentsUpdateError
+                        setAsignaciones(prev => prev.map(row =>
+                            row.acta_id === actaId ? { ...row, acta_url: fileName } : row
+                        ))
+                    } else {
+                        const { error: updateError } = await supabase
+                            .from('asignaciones')
+                            .update({ acta_url: fileName })
+                            .eq('id', asignacionActual.id)
+                        if (updateError) throw updateError
+                        setAsignaciones(prev => prev.map(row =>
+                            row.id === asignacionActual.id ? { ...row, acta_url: fileName } : row
+                        ))
+                    }
+                } catch (error) {
+                    storageError = error
+                    console.warn('No se pudo subir el acta al storage:', storageError)
                 }
-            } catch (error) {
-                storageError = error
-                console.warn('No se pudo subir el acta al storage:', storageError)
             }
 
             if (storageError) {
                 mostrarToast(`Acta descargada, pero no se pudo guardar en Supabase: ${storageError.message}`, 'warning')
+            } else if (imprimirActaIndividualDeLote) {
+                mostrarToast(`Acta individual del bien descargada (acta ${numeroActa}) 📄`, 'success')
             } else {
-                mostrarToast('Acta generada correctamente 📄', 'success')
+                mostrarToast(incluirLote
+                    ? `Acta completa del lote ${numeroActa} generada correctamente 📄`
+                    : 'Acta del bien generada correctamente 📄', 'success')
             }
         } catch (error) {
             mostrarToast(handleApiError(error, 'generar acta'), 'error')
@@ -554,6 +640,9 @@ export function useAsignaciones(dispatchToast) {
             setExportando(false)
         }
     }
+
+    const generarActaAsignacion = asignacion => generarDocumentoActaAsignacion(asignacion, false)
+    const generarActaLote = asignacion => generarDocumentoActaAsignacion(asignacion, true)
 
     const generarActaDevolucion = async (asignacion, motivoDevolucion, fechaDevolucion) => {
         try {
@@ -943,6 +1032,7 @@ export function useAsignaciones(dispatchToast) {
                         motivo: motivoFinal,
                         observaciones: trasladoData.observaciones || `Transferido desde ${asignacionActual.persona?.nombres || ''} ${asignacionActual.persona?.apellidos || ''}`,
                         documento_referencia: trasladoData.documento_referencia || null,
+                        usuario_efectivo: trasladoData.usuario_efectivo.trim() || null,
                         numero_acta: numeroActa,
                         acta_origen_id: asignacionActual.acta_id || asignacionActual.acta_origen_id || null,
                         numero_acta_origen: asignacionActual.numero_acta || asignacionActual.numero_acta_origen || null
@@ -1002,6 +1092,7 @@ export function useAsignaciones(dispatchToast) {
             motivo: '',
             motivo_especifico: '',
             documento_referencia: '',
+            usuario_efectivo: '',
             fecha: new Date().toISOString().split('T')[0],
             observaciones: '',
             persona_origen_id: ''
@@ -1053,6 +1144,7 @@ export function useAsignaciones(dispatchToast) {
                         bien_id: formData.bien_id,
                         persona_id: formData.persona_id,
                         ambiente_id: formData.ambiente_id || null,
+                        usuario_efectivo: formData.usuario_efectivo.trim() || null,
                         fecha_asignacion: formData.fecha_asignacion,
                         observaciones: formData.observaciones,
                         ubicacion_detalle: formData.ubicacion_detalle || null,
@@ -1081,7 +1173,8 @@ export function useAsignaciones(dispatchToast) {
                     p_ubicacion_detalle: formData.ubicacion_detalle || null,
                     p_documento_referencia: formData.documento_referencia || null,
                     p_motivo: formData.motivo || null,
-                    p_observaciones: formData.observaciones || null
+                    p_observaciones: formData.observaciones || null,
+                    p_usuario_efectivo: formData.usuario_efectivo.trim() || null
                 })
                 if (error) throw error
                 mostrarToast(
@@ -1120,6 +1213,7 @@ export function useAsignaciones(dispatchToast) {
                 : asignacion.fecha_asignacion,
             documento_referencia: asignacion.documento_referencia || '',
             persona_origen_id: asignacion.persona_origen_id || '',
+            usuario_efectivo: asignacion.usuario_efectivo || '',
             motivo: asignacion.motivo || '',
             observaciones: asignacion.observaciones || '',
             ubicacion_detalle: asignacion.ubicacion_detalle || '',
@@ -1200,6 +1294,7 @@ export function useAsignaciones(dispatchToast) {
             fecha_asignacion: new Date().toISOString().split('T')[0],
             documento_referencia: '',
             persona_origen_id: '',
+            usuario_efectivo: '',
             motivo: '',
             observaciones: '',
             ubicacion_detalle: '',
@@ -1279,7 +1374,7 @@ export function useAsignaciones(dispatchToast) {
     const [showCloseConfirm, setShowCloseConfirm] = useState(false)
     const [showTrasladoCloseConfirm, setShowTrasladoCloseConfirm] = useState(false)
 
-    const formHasData = formData.bien_id || formData.persona_id || formData.ambiente_id || formData.fecha_asignacion || formData.persona_origen_id || formData.motivo || formData.observaciones || formData.ubicacion_detalle || formData.documento_referencia
+    const formHasData = formData.bien_id || formData.persona_id || formData.ambiente_id || formData.fecha_asignacion || formData.persona_origen_id || formData.usuario_efectivo || formData.motivo || formData.observaciones || formData.ubicacion_detalle || formData.documento_referencia
 
     const requestCloseDrawer = () => {
         if (formHasData) {
@@ -1302,7 +1397,7 @@ export function useAsignaciones(dispatchToast) {
         setShowCloseConfirm(false)
     }
 
-    const trasladoHasData = trasladoData.persona_destino_id || trasladoData.ambiente_destino_id || trasladoData.motivo || trasladoData.observaciones || trasladoData.documento_referencia
+    const trasladoHasData = trasladoData.persona_destino_id || trasladoData.ambiente_destino_id || trasladoData.motivo || trasladoData.observaciones || trasladoData.documento_referencia || trasladoData.usuario_efectivo
 
     const requestCloseTrasladoDrawer = () => {
         if (trasladoHasData) {
@@ -1342,6 +1437,7 @@ export function useAsignaciones(dispatchToast) {
         historialMovimientos, loadingHistorial, historialBienInfo,
         openDetalleModal, setOpenDetalleModal,
         selectedPersonaDetalle, bienesPorPersona,
+        selectedRelacionIds, toggleRelacionBien, generarRelacionBienes,
         asignacionesToners,
         infoResponsable, setInfoResponsable,
         infoAmbiente, setInfoAmbiente,
@@ -1363,7 +1459,7 @@ export function useAsignaciones(dispatchToast) {
         verBienesPorPersona, verBienesPorUbicacion,
         handlePersonaChange, handleAmbienteChange,
         handleNuevoResponsableChange, handleNuevoAmbienteChange,
-        generarActaCargo, generarActaAsignacion, generarActaDevolucion, regenerarActaDevolucion, abrirActa,
+        generarActaCargo, generarActaAsignacion, generarActaLote, generarActaDevolucion, regenerarActaDevolucion, abrirActa,
         exportarAExcel, exportarAPdf, generarReportePorPeriodo,
         cargarHistorialMovimientos, handleTraslado, resetTrasladoForm,
         handleInputChange, handleSubmit, handleEdit, handleDelete, confirmDelete,

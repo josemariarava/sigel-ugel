@@ -1,4 +1,4 @@
-import { DismissRegular, PersonRegular, BuildingRegular, DocumentPdfRegular } from '@fluentui/react-icons'
+import { DismissRegular, BuildingRegular, DocumentPdfRegular } from '@fluentui/react-icons'
 import {
     Button,
     Drawer,
@@ -6,13 +6,15 @@ import {
     DrawerHeaderTitle,
     DrawerBody,
     DrawerFooter,
-    Badge
+    Badge,
+    Checkbox
 } from '@fluentui/react-components'
 
 export default function DrawerDetalle({
     openDetalleModal, setOpenDetalleModal,
     selectedPersonaDetalle, bienesPorPersona,
-    generarActaCargo, personas
+    generarActaCargo, personas,
+    selectedRelacionIds, toggleRelacionBien, generarRelacionBienes, exportando
 }) {
     return (
         <Drawer position="end" open={openDetalleModal} onOpenChange={(_, data) => setOpenDetalleModal(data.open)} size='medium'>
@@ -56,6 +58,15 @@ export default function DrawerDetalle({
                     <div className="space-y-3">
                         {bienesPorPersona.map((asig) => (
                             <div key={asig.id} className="bg-blue-50/20 rounded-xl p-4 border border-gray-100 hover:shadow-sm transition-all">
+                                {!asig._esToner && asig.estado_asignacion === 'Activo' && (
+                                    <div className="mb-2">
+                                        <Checkbox
+                                            checked={selectedRelacionIds.includes(asig.id)}
+                                            onChange={() => toggleRelacionBien(asig.id)}
+                                            label="Incluir en relación seleccionada"
+                                        />
+                                    </div>
+                                )}
                                 <div className="flex justify-between items-start">
                                     <div className="flex-1">
                                         <p className="font-semibold text-gray-800">
@@ -78,6 +89,7 @@ export default function DrawerDetalle({
                                     {asig.numero_acta && <p>📄 Acta N°: {asig.numero_acta}</p>}
                                     {asig.motivo && <p>📌 Motivo: {asig.motivo}</p>}
                                     {asig.documento_referencia && <p>📎 Documento: {asig.documento_referencia}</p>}
+                                    {asig.usuario_efectivo && <p>👤 Usuario efectivo: {asig.usuario_efectivo}</p>}
                                     {!asig._esToner && (asig.persona_origen?.nombres || asig.persona_origen?.apellidos) && (
                                         <p>👤 Asignado por: {asig.persona_origen.apellidos}, {asig.persona_origen.nombres}</p>
                                     )}
@@ -87,11 +99,28 @@ export default function DrawerDetalle({
                     </div>
                 )}
             </DrawerBody>
-            <DrawerFooter className="border-t border-gray-100 pt-4 pb-4">
+            <DrawerFooter className="border-t border-gray-100 pt-4 pb-4 flex flex-wrap gap-2 justify-end">
                 {!selectedPersonaDetalle?.esUbicacion && (
-                    <Button size="small" appearance="primary" icon={<DocumentPdfRegular />} onClick={() => { const p = personas.find(p => p.id === selectedPersonaDetalle?.id); generarActaCargo(selectedPersonaDetalle?.id, p?.nombres, p?.apellidos, p) }} disabled={bienesPorPersona.length === 0}>
-                        Generar Acta de Cargo
-                    </Button>
+                    <>
+                        <Button
+                            size="small"
+                            appearance="secondary"
+                            icon={<DocumentPdfRegular />}
+                            onClick={generarRelacionBienes}
+                            disabled={!selectedRelacionIds.length || exportando}
+                        >
+                            Relación seleccionada ({selectedRelacionIds.length})
+                        </Button>
+                        <Button
+                            size="small"
+                            appearance="primary"
+                            icon={<DocumentPdfRegular />}
+                            onClick={() => { const p = personas.find(p => p.id === selectedPersonaDetalle?.id); generarActaCargo(selectedPersonaDetalle?.id, p?.nombres, p?.apellidos, p) }}
+                            disabled={bienesPorPersona.filter(a => !a._esToner && a.estado_asignacion === 'Activo').length === 0 || exportando}
+                        >
+                            Cargo total
+                        </Button>
+                    </>
                 )}
             </DrawerFooter>
         </Drawer>

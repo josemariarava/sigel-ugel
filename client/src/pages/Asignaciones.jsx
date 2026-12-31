@@ -6,13 +6,12 @@ import {
     SearchRegular,
     ArrowSyncRegular,
     BuildingRegular,
-    LocationRegular,
     PersonRegular,
     ArrowSwapRegular,
     HistoryRegular,
     DocumentPdfRegular,
     DocumentSignatureRegular,
-    DocumentPersonRegular,
+    DocumentMultipleRegular,
     DocumentArrowLeftRegular,
     EyeRegular,
     CartRegular,
@@ -222,10 +221,14 @@ const Asignaciones = () => {
                                                         <Tooltip content="Ver bienes"><Button size="small" appearance="subtle" icon={<EyeRegular />} onClick={() => h.verBienesPorPersona(asig.persona_id, asig.persona?.nombres, asig.persona?.apellidos)} /></Tooltip>
                                                         <Tooltip content="Historial"><Button size="small" appearance="subtle" icon={<HistoryRegular />} onClick={() => { h.cargarHistorialMovimientos(asig.bien_id, asig.bien); h.setOpenHistorialModal(true) }} /></Tooltip>
                                                         <span className="w-px h-4 bg-gray-200 mx-0.5"></span>
-                                                        <Tooltip content="Acta Cargo"><Button size="small" appearance="subtle" icon={<DocumentPersonRegular />} className="text-green-600" onClick={() => h.generarActaCargo(asig.persona_id, asig.persona?.nombres, asig.persona?.apellidos, asig.persona)} /></Tooltip>
-                                                        <Tooltip content="Acta Asignación"><Button size="small" appearance="subtle" icon={<DocumentSignatureRegular />} className="text-green-600" onClick={() => h.generarActaAsignacion(asig)} /></Tooltip>
+                                                        <Tooltip content="Acta de asignación: solo este bien"><Button size="small" appearance="subtle" icon={<DocumentSignatureRegular />} className="text-green-600" onClick={() => h.generarActaAsignacion(asig)} disabled={h.exportando} /></Tooltip>
+                                                        {asig.acta_id && (
+                                                            <Tooltip content="Reimprimir el acta completa de este lote">
+                                                                <Button size="small" appearance="subtle" icon={<DocumentMultipleRegular />} className="text-green-600" onClick={() => h.generarActaLote(asig)} disabled={h.exportando} />
+                                                            </Tooltip>
+                                                        )}
                                                         {asig.acta_url && (
-                                                            <Tooltip content="Ver Acta Asignación">
+                                                            <Tooltip content="Ver acta original del lote">
                                                                 <Button size="small" appearance="subtle" icon={<EyeRegular />} className="text-blue-600" onClick={() => h.abrirActa(asig.acta_url)} />
                                                             </Tooltip>
                                                         )}
@@ -487,6 +490,8 @@ const Asignaciones = () => {
                 openDetalleModal={h.openDetalleModal} setOpenDetalleModal={h.setOpenDetalleModal}
                 selectedPersonaDetalle={h.selectedPersonaDetalle} bienesPorPersona={h.bienesPorPersona}
                 generarActaCargo={h.generarActaCargo} personas={h.personas}
+                selectedRelacionIds={h.selectedRelacionIds} toggleRelacionBien={h.toggleRelacionBien}
+                generarRelacionBienes={h.generarRelacionBienes} exportando={h.exportando}
             />
 
             <DrawerTraslado
@@ -497,7 +502,7 @@ const Asignaciones = () => {
                 infoNuevoAmbiente={h.infoNuevoAmbiente} setInfoNuevoAmbiente={h.setInfoNuevoAmbiente}
                 handleNuevoResponsableChange={h.handleNuevoResponsableChange}
                 handleNuevoAmbienteChange={h.handleNuevoAmbienteChange}
-                handleTraslado={h.handleTraslado} resetTrasladoForm={h.resetTrasladoForm}
+                handleTraslado={h.handleTraslado}
                 personas={h.personas} todosLosAmbientes={h.todosLosAmbientes}
                 submitting={h.submitting}
                 requestCloseTrasladoDrawer={h.requestCloseTrasladoDrawer}
