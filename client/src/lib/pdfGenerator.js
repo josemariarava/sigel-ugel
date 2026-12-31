@@ -369,9 +369,11 @@ export async function createActaAsignacionPdf({
         doc.text(`Página ${pageNumber}`, pageW - contentMargin, pageH - 4, { align: 'right' })
     }
 
-    const drawSignature = (x, label, signer, signatureY) => {
-        const lineWidth = 50
-        const lineX = x + contentMargin
+    const signatureWidth = 54
+    const signatureGap = 12
+    const signatureOffset = signatureWidth + signatureGap
+    const drawSignature = (lineX, label, signer, signatureY) => {
+        const lineWidth = signatureWidth
         doc.setDrawColor(50, 49, 48)
         doc.line(lineX, signatureY, lineX + lineWidth, signatureY)
         doc.setFont(FONT, 'bold')
@@ -404,7 +406,7 @@ export async function createActaAsignacionPdf({
             ...[entregador, persona].map(signer => {
                 const name = `${signer.apellidos || ''}, ${signer.nombres || ''}`.replace(/^, |, $/g, '') || '-'
                 return [name, `DNI: ${signer.dni || '-'}`, `Cargo: ${signer.cargo || '-'}`]
-                    .reduce((height, entry) => height + doc.splitTextToSize(entry, 50).length * 3.2 + 0.6, 10)
+                    .reduce((height, entry) => height + doc.splitTextToSize(entry, signatureWidth).length * 3.2 + 0.6, 10)
             })
         )
         const signatureY = Math.min(finalY + (esUnBien ? 22 : 18), footerY - signatureTextHeight - 5)
@@ -413,8 +415,15 @@ export async function createActaAsignacionPdf({
         doc.setDrawColor(200, 200, 200)
         doc.line(copyLeft + contentMargin, separatorY, copyLeft + copyWidth - contentMargin, separatorY)
         doc.line(copyRight + contentMargin, separatorY, copyRight + copyWidth - contentMargin, separatorY)
-        drawSignature(copyLeft, 'ENTREGÓ CONFORME', entregador, signatureY)
-        drawSignature(copyRight, 'RECIBÍ CONFORME', persona, signatureY)
+        const leftSignatureX = copyLeft + contentMargin
+        const rightSignatureX = copyRight + contentMargin
+        const signatures = [
+            [leftSignatureX, entregador, 'ENTREGÓ CONFORME'],
+            [leftSignatureX + signatureOffset, persona, 'RECIBÍ CONFORME'],
+            [rightSignatureX, entregador, 'ENTREGÓ CONFORME'],
+            [rightSignatureX + signatureOffset, persona, 'RECIBÍ CONFORME']
+        ]
+        signatures.forEach(([x, signer, label]) => drawSignature(x, label, signer, signatureY))
 
         doc.setFont(FONT, 'normal')
         doc.setFontSize(7)
