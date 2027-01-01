@@ -45,6 +45,19 @@ Copia ese archivo aquí, renómbralo con la fecha/hora y escribe el SQL real.
    - No aplicar nada sin respaldo.
 
 5. **Aplicar en producción**
+   - Antes de ejecutar la migración de seguridad, confirma que `postgres` sea propietario de las
+     tablas públicas que modificará:
+
+   ```sql
+   SELECT tablename, tableowner
+   FROM pg_tables
+   WHERE schemaname = 'public'
+     AND tablename <> 'correlativos_actas'
+     AND tableowner <> current_user;
+   ```
+
+   - Si devuelve filas, no continúes: `postgres` no puede habilitar RLS ni cambiar políticas en
+     tablas de otro propietario. Revisa esos propietarios antes de aplicar la migración.
    - Abrir el SQL Editor de Supabase producción.
    - Ejecutar el contenido de la migración dentro de una transacción:
 
@@ -56,15 +69,22 @@ Copia ese archivo aquí, renómbralo con la fecha/hora y escribe el SQL real.
 
    - Si falla, ejecutar `ROLLBACK;`.
    - Verificar que la columna/función/trigger existe.
-   - La migración `20261231085319_restringir_acceso_anonimo_y_privar_actas.sql` modifica privilegios
-     predeterminados de `postgres` y `supabase_admin`; ejecútala con un rol que tenga autoridad
-     para modificar los privilegios de ambos roles. Si SQL Editor devuelve un error de permisos,
-     la transacción completa debe quedar revertida; no continúes con el despliegue del cliente.
+   - La migración `20261231085319_restringir_acceso_anonimo_y_privar_actas.sql` modifica los
+     privilegios predeterminados de `postgres`, pero no los del rol interno `supabase_admin`.
+     Ejecútala en SQL Editor como `postgres`. Si devuelve un error, confirma que la transacción
+     quedó revertida y no continúes con el despliegue del cliente.
 
 6. **Desplegar el código**
    - Mergear la rama a `main` (idealmente mediante Pull Request).
    - Vercel despliega producción automáticamente.
-   - El orden correcto es: **primero base de datos, después código**.
+   - Para cambios compatibles, aplica primero la migración y luego despliega el código.
+   - Excepción para la mejora de actas: aplica primero las migraciones de estructura
+     `20261231090800_crear_actas_asignacion_multiple.sql` y
+     `20261231130000_agregar_usuario_efectivo_asignaciones.sql`, despliega el cliente con URLs
+     firmadas y **solo después** ejecuta
+     `20261231085319_restringir_acceso_anonimo_y_privar_actas.sql`. Esta última vuelve privado
+     el bucket `actas`; ejecutarla antes del cliente nuevo rompe la lectura de actas en la versión
+     actual de producción, que usa URLs públicas.
 
 7. **Registrar la migración**
    - Anotarla en `APLICADAS.md` con fecha y entorno.
